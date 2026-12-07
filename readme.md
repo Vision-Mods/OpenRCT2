@@ -1,3 +1,34 @@
+# OpenRCT2 for Apple Vision Pro
+
+A fork of [OpenRCT2](https://github.com/OpenRCT2/OpenRCT2) that shows your park on an Apple Vision Pro, played from a Mac. The headset renders the park as depth-sorted sprite cards in 3D, with the game's interface floating in front of it. It's a work in progress and not affiliated with the OpenRCT2 project. Upstream declined the changes, so they live here.
+
+**Branch:** `vision-pro` (default) is upstream `develop` plus three commits:
+1. Show the game on a screen in a `RemoteImmersiveSpace`.
+2. A viewport paint recorder that reads back the images a viewport draws.
+3. Draw the park as depth-sorted sprite cards behind the interface (the 3D view).
+
+**Requirements**
+- A Mac on macOS 26 or later, built with the macOS 26 SDK.
+- An Apple Vision Pro that can connect to that Mac (Mac Virtual Display).
+- RollerCoaster Tycoon 2 or Classic data files, as for upstream OpenRCT2.
+
+**Build** (macOS, Ninja or Xcode generator, one architecture):
+```
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64
+ninja -C build
+```
+Vision Pro support is skipped automatically, with a message, if the SDK, generator or architecture setup doesn't allow it. Pass `-DDISABLE_VISIONPRO=ON` to turn it off. See [Building OpenRCT2 on macOS](https://github.com/OpenRCT2/OpenRCT2/wiki/Building-OpenRCT2-on-macOS) for the other dependencies.
+
+**Use:** run the game, then choose **Window › Show on Apple Vision Pro**. Choose it again to close the space. The Mac's window keeps showing the game.
+
+**Issues:** bugs in the Vision Pro support belong in this repository's issues. Report anything else upstream.
+
+**Staying current:** this branch is rebased on upstream `develop`. OpenRCT2 is licensed under the GNU GPL v3, as are these changes, and credit belongs to the OpenRCT2 contributors.
+
+---
+
+*The rest of this file is upstream's README.*
+
 
 
 <p align="center">
