@@ -69,6 +69,21 @@ namespace OpenRCT2
 
     static std::unique_ptr<JobPool> _paintJobs;
     static std::vector<PaintSession*> _paintColumns;
+    static IViewportPaintRecorder* _paintRecorder;
+    static std::vector<PaintRecordedColumn> _paintRecordings; // one a column
+
+    void ViewportSetPaintRecorder(IViewportPaintRecorder* recorder)
+    {
+        _paintRecorder = recorder;
+    }
+
+    bool ViewportIsRecorded(const Viewport* viewport)
+    {
+        if (_paintRecorder == nullptr)
+            return false;
+        const Viewport* recorded = _paintRecorder->GetRecordedViewport();
+        return recorded != nullptr && (viewport == nullptr || viewport == recorded);
+    }
 
     InteractionInfo::InteractionInfo(const PaintStruct* ps)
         : Loc(ps->MapPos)
@@ -78,7 +93,8 @@ namespace OpenRCT2
     {
     }
 
-    static void ViewportPaintWeatherGloom(RenderTarget& rt);
+    static FilterPaletteID ViewportWeatherGloom(ViewportFlags viewFlags);
+    static void ViewportPaintWeatherGloom(RenderTarget& rt, FilterPaletteID paletteId);
     static void ViewportPaint(const Viewport* viewport, RenderTarget& rt);
     static void ViewportUpdateFollowSprite(WindowBase* window);
     static void ViewportUpdateSmartFollowEntity(WindowBase* window);
@@ -861,11 +877,7 @@ namespace OpenRCT2
 
         PaintDrawStructs(session);
 
-        if (Config::Get().general.renderWeatherGloom && !gTrackDesignSaveMode
-            && !session.ViewFlags.hasAny(ViewportFlag::hideEntities, ViewportFlag::highlightPathIssues))
-        {
-            ViewportPaintWeatherGloom(session.rt);
-        }
+        ViewportPaintWeatherGloom(session.rt, ViewportWeatherGloom(session.ViewFlags));
 
         if (session.PSStringHead != nullptr)
         {
@@ -975,6 +987,22 @@ namespace OpenRCT2
             _paintJobs->Join();
         }
 
+        const bool record = ViewportIsRecorded(viewport);
+        if (record)
+        {
+            if (_paintRecordings.size() < _paintColumns.size())
+                _paintRecordings.resize(_paintColumns.size());
+            for (size_t i = 0; i < _paintColumns.size(); i++)
+            {
+                const RenderTarget& columnRT = _paintColumns[i]->rt;
+                auto& column = _paintRecordings[i];
+                column.Left = viewport->zoom.ApplyTo(columnRT.x);
+                column.Right = viewport->zoom.ApplyTo(columnRT.x + columnRT.width);
+                column.Images.clear();
+                _paintColumns[i]->Recording = &column.Images;
+            }
+        }
+
         // Paint columns.
         for (auto* session : _paintColumns)
         {
@@ -992,6 +1020,17 @@ namespace OpenRCT2
             _paintJobs->Join();
         }
 
+        if (record)
+        {
+            for (size_t i = 0; i < _paintColumns.size(); i++)
+            {
+                _paintRecordings[i].RT = _paintColumns[i]->rt;
+                _paintRecordings[i].Strings = _paintColumns[i]->PSStringHead;
+            }
+            _paintRecorder->OnViewportPainted(
+                *viewport, _paintRecordings.data(), _paintColumns.size(), ViewportWeatherGloom(viewport->flags));
+        }
+
         // Release resources.
         for (auto* session : _paintColumns)
         {
@@ -999,9 +1038,18 @@ namespace OpenRCT2
         }
     }
 
-    static void ViewportPaintWeatherGloom(RenderTarget& rt)
+    static FilterPaletteID ViewportWeatherGloom(ViewportFlags viewFlags)
     {
-        auto paletteId = Weather::getWeatherGloomPaletteId(getGameState().weatherCurrent);
+        if (!Config::Get().general.renderWeatherGloom || gTrackDesignSaveMode
+            || viewFlags.hasAny(ViewportFlag::hideEntities, ViewportFlag::highlightPathIssues))
+        {
+            return FilterPaletteID::paletteNull;
+        }
+        return Weather::getWeatherGloomPaletteId(getGameState().weatherCurrent);
+    }
+
+    static void ViewportPaintWeatherGloom(RenderTarget& rt, FilterPaletteID paletteId)
+    {
         if (paletteId != FilterPaletteID::paletteNull)
         {
             auto x = rt.x;

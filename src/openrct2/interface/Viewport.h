@@ -19,14 +19,17 @@
 #include <list>
 #include <optional>
 #include <sfl/static_vector.hpp>
+#include <vector>
 
 struct PaintSession;
 struct PaintStruct;
+struct PaintRecordedColumn;
 
 namespace OpenRCT2::Drawing
 {
+    enum class FilterPaletteID : int32_t;
     struct RenderTarget;
-}
+} // namespace OpenRCT2::Drawing
 
 namespace OpenRCT2
 {
@@ -164,6 +167,29 @@ namespace OpenRCT2
     void ViewportRotateSingle(WindowBase* window, int32_t direction);
     void ViewportRotateAll(int32_t direction);
     void ViewportRender(Drawing::RenderTarget& rt, const Viewport* viewport);
+
+    // Reads back the real paint of one viewport: every image drawn for it, in order. While it records, the
+    // drawing engines repaint the whole screen each frame and its window is painted whole, even where opaque
+    // windows cover it, so each frame paints the viewport once and completely.
+    struct IViewportPaintRecorder
+    {
+        virtual ~IViewportPaintRecorder() = default;
+
+        // The viewport to record, or nullptr for none (main thread)
+        virtual const Viewport* GetRecordedViewport() const = 0;
+
+        // The viewport was painted (main thread). It paints in columns, which each sort and draw on their own, so
+        // an image across several is drawn in each, and only a column's own order holds within it. The structs the
+        // images and strings point to last until this returns. gloom: the weather's filter over the whole paint,
+        // after its images and before its strings, or paletteNull.
+        virtual void OnViewportPainted(
+            const Viewport& viewport, const PaintRecordedColumn* columns, size_t columnCount, Drawing::FilterPaletteID gloom)
+            = 0;
+    };
+
+    void ViewportSetPaintRecorder(IViewportPaintRecorder* recorder);
+    // Whether a recorder wants the viewport (any viewport for nullptr)
+    bool ViewportIsRecorded(const Viewport* viewport);
 
     CoordsXYZ ViewportAdjustForMapHeight(const ScreenCoordsXY& startCoords, uint8_t rotation);
 

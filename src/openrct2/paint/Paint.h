@@ -23,6 +23,7 @@
 #include <optional>
 #include <sfl/segmented_vector.hpp>
 #include <sfl/static_vector.hpp>
+#include <vector>
 
 enum class ViewportInteractionItem : uint8_t;
 
@@ -69,6 +70,27 @@ struct PaintStruct
     uint16_t QuadrantIndex;
     uint8_t SortFlags;
     ViewportInteractionItem InteractionItem;
+};
+
+// One image as PaintDrawStructs drew it, for a viewport's paint recorder (Viewport.h)
+struct PaintRecordedImage
+{
+    const PaintStruct* Struct; // what it was drawn for: the struct itself, or the one it is attached to
+    ImageId Image;             // as drawn, transparency included
+    ImageId ColourImage;       // a masked image's colour image
+    ScreenCoordsXY ScreenPos;  // where it was drawn, in view units
+    bool IsMasked;
+};
+
+struct PaintStringStruct;
+
+// One paint column's images, in the order it drew them, and the strings it drew over them (Viewport.h)
+struct PaintRecordedColumn
+{
+    int32_t Left, Right; // the view x it draws, in view units: Left inclusive, Right exclusive
+    std::vector<PaintRecordedImage> Images;
+    OpenRCT2::Drawing::RenderTarget RT; // what it drew into, in the frame
+    const PaintStringStruct* Strings;   // the floating money text, or nullptr
 };
 
 struct PaintStringStruct
@@ -204,6 +226,7 @@ struct PaintSession : public PaintSessionCore
 {
     OpenRCT2::Drawing::RenderTarget rt;
     PaintNodeStorage paintEntries;
+    std::vector<PaintRecordedImage>* Recording{}; // when set, every image drawn is added to it in order
 
     PaintStruct* AllocateNormalPaintEntry() noexcept
     {

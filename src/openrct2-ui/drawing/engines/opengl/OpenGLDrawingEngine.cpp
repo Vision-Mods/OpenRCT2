@@ -41,6 +41,7 @@
     #include <openrct2/drawing/TTF.h>
     #include <openrct2/drawing/WeatherDrawer.h>
     #include <openrct2/interface/Screenshot.h>
+    #include <openrct2/interface/Viewport.h>
     #include <openrct2/interface/Window.h>
     #include <openrct2/ui/UiContext.h>
     #include <openrct2/world/Weather.h>
@@ -380,7 +381,7 @@ public:
 
     void PaintWindows() override
     {
-        if (Weather::hasWeatherEffect() || gPaintForceRedraw)
+        if (Weather::hasWeatherEffect() || gPaintForceRedraw || ViewportIsRecorded(nullptr))
         {
             WindowUpdateAllViewports();
             // OpenGL doesn't support restoring pixels, always redraw.
