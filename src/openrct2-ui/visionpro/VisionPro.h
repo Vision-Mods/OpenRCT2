@@ -38,7 +38,8 @@ namespace OpenRCT2::Ui::VisionPro
     void Shutdown();
 
     // Hands the finished frame (palette indices, stride in pixels) to the headset. Copies; returns at once.
-    // lights: the frame's LightFX intensities (width * height), when the frame was lit.
+    // With it goes the main view's paint, recorded while the frame was painted (VisionProScene.h). lights: the
+    // frame's LightFX intensities (width * height), when the frame was lit.
     void SubmitFrame(
         const Drawing::PaletteIndex* bits, uint32_t width, uint32_t height, uint32_t stride,
         const Drawing::GamePalette& palette, const uint8_t* lights = nullptr);
