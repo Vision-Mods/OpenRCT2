@@ -85,6 +85,12 @@ namespace OpenRCT2
         return recorded != nullptr && (viewport == nullptr || viewport == recorded);
     }
 
+    void ViewportInvalidateRecordedImage(ImageIndex image)
+    {
+        if (_paintRecorder != nullptr)
+            _paintRecorder->InvalidateImage(image);
+    }
+
     InteractionInfo::InteractionInfo(const PaintStruct* ps)
         : Loc(ps->MapPos)
         , Element(ps->Element)

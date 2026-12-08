@@ -32,6 +32,7 @@
     #include <openrct2/world/tile_element/TileElement.h>
     #include <string_view>
     #include <unordered_map>
+    #include <unordered_set>
 
 namespace OpenRCT2::Ui::Spatial
 {
@@ -177,9 +178,9 @@ namespace OpenRCT2::Ui::Spatial
 
         // Scrolling text's images are redrawn in place as it scrolls (ScrollingText::draw), so the same image is new
         // pixels from frame to frame
-        bool IsRedrawn(ImageId image)
+        bool IsRedrawn(ImageIndex index)
         {
-            return image.GetIndex() >= SPR_SCROLLING_TEXT_START && image.GetIndex() < SPR_SCROLLING_TEXT_END;
+            return index >= SPR_SCROLLING_TEXT_START && index < SPR_SCROLLING_TEXT_END;
         }
 
         size_t Content(const G1Element& g1)
@@ -210,6 +211,9 @@ namespace OpenRCT2::Ui::Spatial
         uint32_t generation = 0;
         uint32_t recording = 0; // counts recordings
         bool resetPending = true;
+        // The images the atlas was drawn from: an object loaded after another unloaded takes over its image indices,
+        // so when one of them changes (InvalidateImage) the atlas starts over
+        std::unordered_set<ImageIndex> cachedIndices;
         bool full = false;
 
         // The blended images' palette maps (Scene::remaps), each the game's map for a remap colour
@@ -239,6 +243,7 @@ namespace OpenRCT2::Ui::Spatial
         void Reset()
         {
             entries.clear();
+            cachedIndices.clear();
             shelfX = shelfY = shelfHeight = 0;
             generation++;
             resetPending = false;
@@ -326,7 +331,7 @@ namespace OpenRCT2::Ui::Spatial
         const AtlasEntry* Lookup(ImageId image, ImageId colour, bool masked, const G1Element& g1)
         {
             const AtlasKey key{ Bits(image), masked ? Bits(colour) : 0 };
-            const bool redrawn = IsRedrawn(image);
+            const bool redrawn = IsRedrawn(image.GetIndex());
             if (auto it = entries.find(key); it != entries.end())
             {
                 AtlasEntry& entry = it->second;
@@ -347,6 +352,9 @@ namespace OpenRCT2::Ui::Spatial
 
             AtlasEntry entry;
             entry.checked = recording;
+            cachedIndices.insert(image.GetIndex());
+            if (masked)
+                cachedIndices.insert(colour.GetIndex());
             if (g1.width <= 0 || g1.height <= 0 || g1.width > kMaxSpriteSize || g1.height > kMaxSpriteSize
                 || g1.offset == nullptr)
             {
@@ -592,6 +600,13 @@ namespace OpenRCT2::Ui::Spatial
         _impl->newest.reset();
         _impl->uploads.clear();
         _impl->uploadBytes.clear();
+    }
+
+    void SceneRecorder::InvalidateImage(ImageIndex image)
+    {
+        // Scrolling text changes every frame and is compared as it is drawn (Lookup)
+        if (!IsRedrawn(image) && _impl->cachedIndices.contains(image))
+            _impl->resetPending = true;
     }
 
     std::shared_ptr<const Scene> SceneRecorder::Take(

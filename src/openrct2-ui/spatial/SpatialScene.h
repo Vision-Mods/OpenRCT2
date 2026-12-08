@@ -107,6 +107,7 @@ namespace OpenRCT2::Ui::Spatial
         void OnViewportPainted(
             const Viewport& viewport, const PaintRecordedColumn* columns, size_t columnCount,
             Drawing::FilterPaletteID gloom) override;
+        void InvalidateImage(ImageIndex image) override;
 
     private:
         struct Impl;

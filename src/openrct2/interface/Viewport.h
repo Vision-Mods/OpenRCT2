@@ -10,6 +10,7 @@
 #pragma once
 
 #include "../core/FlagHolder.hpp"
+#include "../drawing/ImageIndexType.h"
 #include "../interface/ScreenCoords.hpp"
 #include "../interface/ViewportFlags.h"
 #include "../interface/ZoomLevel.h"
@@ -197,11 +198,19 @@ namespace OpenRCT2
         virtual void OnViewportPainted(
             const Viewport& viewport, const PaintRecordedColumn* columns, size_t columnCount, Drawing::FilterPaletteID gloom)
             = 0;
+
+        // An image's pixels changed, or its index now holds another image (objects loaded or unloaded), so anything
+        // kept of it is stale (main thread)
+        virtual void InvalidateImage([[maybe_unused]] ImageIndex image)
+        {
+        }
     };
 
     void ViewportSetPaintRecorder(IViewportPaintRecorder* recorder);
     // Whether a recorder wants the viewport (any viewport for nullptr)
     bool ViewportIsRecorded(const Viewport* viewport);
+    // Tells the recorder an image changed (DrawingEngineInvalidateImage)
+    void ViewportInvalidateRecordedImage(ImageIndex image);
 
     CoordsXYZ ViewportAdjustForMapHeight(const ScreenCoordsXY& startCoords, uint8_t rotation);
 
