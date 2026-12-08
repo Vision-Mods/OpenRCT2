@@ -9,9 +9,10 @@
 
 #pragma once
 
-// The park in 3D in the game's own window: while the camera rotates, the eye swings with it, so the park parallaxes
-// behind the interface (DesktopCamera.h, ParkRenderer.h). At rest it is the usual 2D view. Options › Rendering ›
-// 3D parallax turns it on and off (Config general.parallax, off by default). It draws in
+// The park in 3D in the game's own window: while the camera rotates (and, optionally, pans or zooms), the eye leans
+// with its motion, so the park parallaxes behind the interface (DesktopCamera.h, ParkRenderer.h). At rest it is the
+// usual 2D view. Options › Rendering › 3D parallax turns it on and off (Config general.parallax, off by default), and
+// a secondary option adds panning and zooming (general.parallaxPanZoom). It draws in
 // software, into the frame the software drawing engine paints, so it is not available with OpenGL.
 namespace OpenRCT2::Ui::Spatial
 {

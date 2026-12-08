@@ -238,6 +238,7 @@ namespace OpenRCT2::Config
             model->upperCaseBanners = reader->GetBoolean("upper_case_banners", false);
             model->disableLightningEffect = reader->GetBoolean("disable_lightning_effect", false);
             model->parallax = reader->GetBoolean("parallax", false);
+            model->parallaxPanZoom = reader->GetBoolean("parallax_pan_zoom", false);
             model->windowScale = reader->GetFloat("window_scale", Platform::GetDefaultScale());
             model->inferDisplayDPI = reader->GetBoolean("infer_display_dpi", kInferDisplayDPIDefault);
             model->showFPS = reader->GetBoolean("show_fps", false);
@@ -341,6 +342,7 @@ namespace OpenRCT2::Config
         writer->WriteBoolean("upper_case_banners", model->upperCaseBanners);
         writer->WriteBoolean("disable_lightning_effect", model->disableLightningEffect);
         writer->WriteBoolean("parallax", model->parallax);
+        writer->WriteBoolean("parallax_pan_zoom", model->parallaxPanZoom);
         writer->WriteFloat("window_scale", model->windowScale);
         writer->WriteBoolean("infer_display_dpi", model->inferDisplayDPI);
         writer->WriteBoolean("show_fps", model->showFPS);

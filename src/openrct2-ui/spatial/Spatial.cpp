@@ -37,7 +37,24 @@ namespace OpenRCT2::Ui::Spatial
             return duration<double>(steady_clock::now().time_since_epoch()).count();
         }
 
-        // Draws the main view in 3D while the eye swings (main thread)
+        CameraPose Pose(const WindowBase* main)
+        {
+            if (main == nullptr || main->viewport == nullptr || main->viewport->width <= 0 || main->viewport->height <= 0)
+                return {};
+            const Viewport& viewport = *main->viewport;
+            return {
+                true,
+                viewport.viewPos.x,
+                viewport.viewPos.y,
+                static_cast<int8_t>(viewport.zoom),
+                viewport.rotation,
+                viewport.width,
+                viewport.height,
+                static_cast<float>(viewport.ViewWidth()) / static_cast<float>(viewport.width),
+            };
+        }
+
+        // Draws the main view in 3D while the eye is away from rest (main thread)
         class Parallax final : public IViewportPaintRecorder
         {
             DesktopCamera _camera;
@@ -46,6 +63,8 @@ namespace OpenRCT2::Ui::Spatial
             Scene _scene;
             bool _enabled = false;
             bool _shown = false; // the last frame drew the main view in 3D
+            uint64_t _frame = 0, _decidedFrame = UINT64_MAX;
+            bool _wanted = false;
 
             void SetEnabled(bool enabled)
             {
@@ -75,14 +94,14 @@ namespace OpenRCT2::Ui::Spatial
         public:
             void Update()
             {
+                _frame++;
                 SetEnabled(Config::Get().general.parallax && IsParallaxAvailable());
                 if (_enabled)
                 {
+                    _camera.SetFollowsPanZoom(Config::Get().general.parallaxPanZoom);
                     if (const int32_t rotation = _camera.RotationDue(Now()); rotation != 0)
                         ViewportRotateAll(rotation);
                 }
-                if (!_enabled || _camera.AtRest())
-                    ShowFlat();
             }
 
             // A rotation the player asked for: the eye swings into it and the cut comes a moment later (Update)
@@ -94,11 +113,28 @@ namespace OpenRCT2::Ui::Spatial
                 return true;
             }
 
-            // Shown in 3D while the eye swings, which only changes between frames (Update, BeginRotation)
+            // Whether this frame is shown in 3D, decided once a frame when it first paints, before the game moves
+            // the camera
             const Viewport* GetRecordedViewport() override
             {
                 const WindowBase* main = WindowGetMain();
-                return _enabled && !_camera.AtRest() && main != nullptr ? main->viewport : nullptr;
+                if (_decidedFrame != _frame)
+                {
+                    _decidedFrame = _frame;
+                    _wanted = false;
+                    if (_enabled)
+                    {
+                        // The game moves the camera as it paints: a scroll it has not made, a smooth scroll to a
+                        // place, a camera following something
+                        const bool moving = main != nullptr && main->viewport != nullptr
+                            && (main->savedViewPos != main->viewport->viewPos
+                                || main->flags.has(WindowFlag::scrollingToLocation) || !main->viewportTargetSprite.IsNull());
+                        _wanted = _camera.Observe(Pose(main), moving);
+                    }
+                    if (!_wanted)
+                        ShowFlat();
+                }
+                return _wanted && main != nullptr ? main->viewport : nullptr;
             }
 
             ScreenCoordsXY GetOverscan() const override
@@ -114,8 +150,11 @@ namespace OpenRCT2::Ui::Spatial
                 const Viewport& viewport, const PaintRecordedColumn* columns, size_t columnCount,
                 Drawing::RenderTarget& rt) override
             {
-                const EyeOffset eye = _camera.Eye(Now());
+                // At rest the 3D view is the 2D one
+                const EyeOffset eye = _camera.Advance(Pose(WindowGetMain()), Now());
                 _shown = false;
+                if (eye.x == 0 && eye.y == 0 && eye.z == 0 && _camera.AtRest())
+                    return false;
 
                 if (_recorder == nullptr)
                     _recorder = std::make_unique<SceneRecorder>();

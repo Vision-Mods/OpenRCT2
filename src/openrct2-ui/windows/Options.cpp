@@ -149,6 +149,7 @@ namespace OpenRCT2::Ui::Windows
         WIDX_RENDER_WEATHER_EFFECTS_CHECKBOX,
         WIDX_DISABLE_LIGHTNING_EFFECT_CHECKBOX,
         WIDX_PARALLAX_CHECKBOX,
+        WIDX_PARALLAX_PAN_ZOOM_CHECKBOX,
 
         // Culture / Units
         WIDX_LANGUAGE_LABEL = WIDX_PAGE_START,
@@ -326,13 +327,14 @@ namespace OpenRCT2::Ui::Windows
         makeWidget({155, kFrameRenderingStart + 90}, {145,  14}, WidgetType::dropdownMenu, WindowColour::secondary, kStringIdNone,              STR_VIRTUAL_FLOOR_STYLE_TIP   ), // Virtual floor dropdown
         makeWidget({288, kFrameRenderingStart + 91}, { 11,  12}, WidgetType::button,       WindowColour::secondary, STR_DROPDOWN_GLYPH,         STR_VIRTUAL_FLOOR_STYLE_TIP   ), // Virtual floor dropdown
 
-        makeWidget({ 5,  kFrameEffectStart + 0}, {300, 109}, WidgetType::groupbox, WindowColour::secondary, STR_EFFECTS_GROUP                                             ), // Rendering group
+        makeWidget({ 5,  kFrameEffectStart + 0}, {300, 124}, WidgetType::groupbox, WindowColour::secondary, STR_EFFECTS_GROUP                                             ), // Rendering group
         Widgets::Checkbox({10, kFrameEffectStart + 15}, {281, 12},                       WindowColour::secondary, STR_CYCLE_DAY_NIGHT,          STR_CYCLE_DAY_NIGHT_TIP         ), // Cycle day-night
         Widgets::Checkbox({25, kFrameEffectStart + 30}, {266, 12},                       WindowColour::secondary, STR_ENABLE_LIGHTING_EFFECTS,  STR_ENABLE_LIGHTING_EFFECTS_TIP ), // Enable light fx
         Widgets::Checkbox({40, kFrameEffectStart + 45}, {251, 12},                       WindowColour::secondary, STR_ENABLE_LIGHTING_VEHICLES, STR_ENABLE_LIGHTING_VEHICLES_TIP), // Enable light fx for vehicles
         Widgets::Checkbox({10, kFrameEffectStart + 60}, {281, 12},                       WindowColour::secondary, STR_RENDER_WEATHER_EFFECTS,   STR_RENDER_WEATHER_EFFECTS_TIP  ), // Render weather effects
         Widgets::Checkbox({25, kFrameEffectStart + 75}, {266, 12},                       WindowColour::secondary, STR_DISABLE_LIGHTNING_EFFECT, STR_DISABLE_LIGHTNING_EFFECT_TIP), // Disable lightning effect
-        Widgets::Checkbox({10, kFrameEffectStart + 90}, {281, 12},                       WindowColour::secondary, STR_PARALLAX,                 STR_PARALLAX_TIP                )  // 3D parallax
+        Widgets::Checkbox({10, kFrameEffectStart + 90}, {281, 12},                       WindowColour::secondary, STR_PARALLAX,                 STR_PARALLAX_TIP                ), // 3D parallax
+        Widgets::Checkbox({25, kFrameEffectStart + 105}, {266, 12},                      WindowColour::secondary, STR_PARALLAX_PAN_ZOOM,        STR_PARALLAX_PAN_ZOOM_TIP       )  // Also when panning and zooming
     );
 
     static constexpr auto window_options_culture_widgets = makeWidgets(
@@ -1096,6 +1098,11 @@ namespace OpenRCT2::Ui::Windows
                     Config::Save();
                     invalidate();
                     break;
+                case WIDX_PARALLAX_PAN_ZOOM_CHECKBOX:
+                    Config::Get().general.parallaxPanZoom ^= 1;
+                    Config::Save();
+                    invalidate();
+                    break;
                 case WIDX_RENDER_WEATHER_EFFECTS_CHECKBOX:
                     Config::Get().general.renderWeatherEffects ^= 1;
                     Config::Get().general.renderWeatherGloom = Config::Get().general.renderWeatherEffects;
@@ -1186,6 +1193,9 @@ namespace OpenRCT2::Ui::Windows
             const bool parallaxAvailable = Spatial::IsParallaxAvailable();
             setCheckboxValue(WIDX_PARALLAX_CHECKBOX, parallaxAvailable && Config::Get().general.parallax);
             setWidgetDisabled(WIDX_PARALLAX_CHECKBOX, !parallaxAvailable);
+            const bool parallaxOn = parallaxAvailable && Config::Get().general.parallax;
+            setCheckboxValue(WIDX_PARALLAX_PAN_ZOOM_CHECKBOX, parallaxOn && Config::Get().general.parallaxPanZoom);
+            setWidgetDisabled(WIDX_PARALLAX_PAN_ZOOM_CHECKBOX, !parallaxOn);
         }
 
 #pragma endregion

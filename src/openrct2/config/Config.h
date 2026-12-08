@@ -60,7 +60,8 @@ namespace OpenRCT2::Config
         bool renderWeatherEffects;
         bool renderWeatherGloom;
         bool disableLightningEffect;
-        bool parallax; // the view swings in 3D as the camera rotates (software rendering)
+        bool parallax;        // the view swings in 3D as the camera rotates (software rendering)
+        bool parallaxPanZoom; // and leans as it pans and zooms
         bool showGuestPurchases;
         bool transparentScreenshot;
         bool transparentWater;

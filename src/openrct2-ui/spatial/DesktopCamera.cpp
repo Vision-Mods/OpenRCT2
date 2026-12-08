@@ -17,41 +17,151 @@ namespace OpenRCT2::Ui::Spatial
 {
     namespace
     {
-        // The swing's width (metres, the window being 2 m across and the eye 2.5 m from it), in before the cut and
-        // back out after it. The out lasts long enough that its start is as fast as the in's end, so the two read as
-        // one movement (ease-in quad, then ease-out quint).
+        // Panning: how far the eye leans at most (metres, the window being 2 m across and the eye 2.5 m from it),
+        // the speed (view widths a second) that leans it about three quarters of the way, and how stiffly it follows
+        constexpr double kMaxLean = 0.3;
+        constexpr double kMaxLeanUp = 0.2;
+        constexpr double kLeanSpeed = 0.8;
+        constexpr double kLeanStiffness = 9;    // rad/s, critically damped
+        constexpr double kSpeedSmoothing = 0.1; // seconds
+        // A move of more than this (view widths) in a frame is a jump, not a pan
+        constexpr double kMaxPanStep = 0.5;
+
+        // Zooming: the nudge a step gives the eye (m/s; it peaks at kZoomKick / (stiffness * e) metres)
+        constexpr double kZoomKick = 7.5;
+        constexpr double kZoomStiffness = 10;
+        constexpr double kMaxZoomOffset = 0.6;
+
+        // Rotating: the swing's width, in before the cut and back out after it. The out lasts long enough that its
+        // start is as fast as the in's end, so the two read as one movement (ease-in quad, then ease-out quint).
         constexpr double kSwing = 0.45;
         constexpr double kSwingIn = 0.12;
         constexpr double kSwingOut = kSwingIn * 5 / 2;
+
+        constexpr double kMaxStep = 0.1; // seconds: a longer gap between frames is a rest
+        constexpr double kRestartStep = 1.0 / 60;
+        constexpr double kSubstep = 1.0 / 240;
+        constexpr double kRestPosition = 5e-4;
+        constexpr double kRestVelocity = 5e-3;
+        constexpr double kRestSpeed = 0.01;
+
+        // A critically damped spring towards a target
+        void Spring(double& position, double& velocity, double target, double stiffness, double dt)
+        {
+            const double acceleration = stiffness * stiffness * (target - position) - 2 * stiffness * velocity;
+            velocity += acceleration * dt;
+            position += velocity * dt;
+        }
+
+        bool Settled(double& position, double& velocity, double target)
+        {
+            if (target != 0 || std::abs(position) > kRestPosition || std::abs(velocity) > kRestVelocity)
+                return false;
+            position = velocity = 0;
+            return true;
+        }
     } // namespace
 
-    EyeOffset DesktopCamera::Eye(double now) const
+    bool DesktopCamera::Observe(const CameraPose& pose, bool moving)
+    {
+        const bool wanted = pose.present && ((_panZoom && (moving || (_haveLast && !(pose == _last)))) || !AtRest());
+        if (!wanted)
+        {
+            _last = pose;
+            _haveLast = pose.present;
+        }
+        return wanted;
+    }
+
+    EyeOffset DesktopCamera::Advance(const CameraPose& pose, double now)
+    {
+        // After a rest (no frames were wanted), a frame's worth
+        double dt = _haveAdvance ? std::max(now - _lastAdvance, 0.0) : 0;
+        if (dt > kMaxStep)
+            dt = kRestartStep;
+        _lastAdvance = now;
+        _haveAdvance = true;
+
+        // How far the camera moved since the last frame, in widths (heights) of the view
+        double rawX = 0, rawY = 0;
+        if (_panZoom && _haveLast && pose.present && pose.width > 0 && pose.height > 0 && pose.viewPerPixel > 0)
+        {
+            if (pose.zoom != _last.zoom)
+            {
+                // Towards the window zooming in, away zooming out
+                _z.velocity = std::clamp(
+                    _z.velocity + (pose.zoom < _last.zoom ? -kZoomKick : kZoomKick), -2 * kZoomKick, 2 * kZoomKick);
+            }
+            else if (pose.rotation == _last.rotation && pose.width == _last.width && pose.height == _last.height && dt > 0)
+            {
+                const double dx = (pose.viewX - _last.viewX) / pose.viewPerPixel / pose.width;
+                const double dy = (pose.viewY - _last.viewY) / pose.viewPerPixel / pose.height;
+                // A jump (to a place on the map, a loaded park) is no pan
+                if (std::abs(dx) <= kMaxPanStep && std::abs(dy) <= kMaxPanStep)
+                {
+                    const double seconds = std::max(dt, kSubstep);
+                    rawX = dx / seconds;
+                    rawY = dy / seconds;
+                }
+            }
+        }
+        _last = pose;
+        _haveLast = pose.present;
+
+        // The camera's speed, smoothed over the frames: input moves it in steps
+        const double follow = dt > 0 ? 1 - std::exp(-dt / kSpeedSmoothing) : 0;
+        _speedX += (rawX - _speedX) * follow;
+        _speedY += (rawY - _speedY) * follow;
+        if (std::abs(_speedX) < kRestSpeed && rawX == 0)
+            _speedX = 0;
+        if (std::abs(_speedY) < kRestSpeed && rawY == 0)
+            _speedY = 0;
+
+        // The eye leans the way the camera goes: right, and up the screen as the view moves up it
+        const double targetX = kMaxLean * std::tanh(_speedX / kLeanSpeed);
+        const double targetY = -kMaxLeanUp * std::tanh(_speedY / kLeanSpeed);
+        for (double left = dt; left > 0;)
+        {
+            const double step = std::min(left, kSubstep);
+            Spring(_x.position, _x.velocity, targetX, kLeanStiffness, step);
+            Spring(_y.position, _y.velocity, targetY, kLeanStiffness, step);
+            Spring(_z.position, _z.velocity, 0, kZoomStiffness, step);
+            left -= step;
+        }
+        _z.position = std::clamp(_z.position, -kMaxZoomOffset, kMaxZoomOffset);
+        Settled(_x.position, _x.velocity, targetX);
+        Settled(_y.position, _y.velocity, targetY);
+        Settled(_z.position, _z.velocity, 0);
+
+        return { static_cast<float>(_x.position + SwingOffset(now)), static_cast<float>(_y.position),
+                 static_cast<float>(_z.position) };
+    }
+
+    bool DesktopCamera::AtRest() const
+    {
+        return _swing == Swing::none && _speedX == 0 && _speedY == 0 && _x.position == 0 && _x.velocity == 0 && _y.position == 0
+            && _y.velocity == 0 && _z.position == 0 && _z.velocity == 0;
+    }
+
+    double DesktopCamera::SwingOffset(double now) const
     {
         const double t = now - _swingStart;
-        double x = 0;
         switch (_swing)
         {
             case Swing::in:
             {
                 const double u = std::clamp(t / kSwingIn, 0.0, 1.0);
-                x = _swingFrom + (kSwing * _swingDirection - _swingFrom) * u * u;
-                break;
+                return _swingFrom + (kSwing * _swingDirection - _swingFrom) * u * u;
             }
             case Swing::out:
             {
                 const double u = std::clamp(t / kSwingOut, 0.0, 1.0);
-                x = -kSwing * _swingDirection * std::pow(1 - u, 5);
-                break;
+                return -kSwing * _swingDirection * std::pow(1 - u, 5);
             }
             case Swing::none:
                 break;
         }
-        return { static_cast<float>(x), 0, 0 };
-    }
-
-    bool DesktopCamera::AtRest() const
-    {
-        return _swing == Swing::none;
+        return 0;
     }
 
     void DesktopCamera::BeginRotation(int32_t direction, double now)
@@ -65,7 +175,7 @@ namespace OpenRCT2::Ui::Spatial
             return;
         }
         // The camera orbits towards the view's right turning clockwise (+1): the eye goes with it
-        _swingFrom = Eye(now).x;
+        _swingFrom = SwingOffset(now);
         _swing = Swing::in;
         _swingStart = now;
         _swingDirection = direction > 0 ? 1 : -1;
@@ -82,6 +192,11 @@ namespace OpenRCT2::Ui::Spatial
         _swing = rotation != 0 ? Swing::out : Swing::none;
         _swingStart = now;
         return rotation;
+    }
+
+    bool DesktopCamera::IsRotating() const
+    {
+        return _swing == Swing::in;
     }
 
     int32_t DesktopCamera::FlushRotation()
