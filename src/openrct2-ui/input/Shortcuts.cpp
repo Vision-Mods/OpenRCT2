@@ -62,7 +62,7 @@ static void RotateCamera(int32_t direction)
 {
     if (gLegacyScene != LegacyScene::titleSequence)
     {
-        ViewportRotateAll(direction);
+        ViewportRotateAllAnimated(direction);
     }
 }
 

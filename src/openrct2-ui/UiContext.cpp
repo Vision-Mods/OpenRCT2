@@ -20,7 +20,7 @@
 #include "interface/Theme.h"
 #include "scripting/UiExtensions.h"
 #include "title/TitleSequencePlayer.h"
-#include "visionpro/VisionPro.h"
+#include "spatial/Spatial.h"
 
 #include <SDL.h>
 #include <cmath>
@@ -130,7 +130,7 @@ public:
 
     ~UiContext() override
     {
-        VisionPro::Shutdown();
+        Spatial::Shutdown();
         UiContext::CloseWindow();
         SDL_QuitSubSystem(SDL_INIT_VIDEO);
     }
@@ -355,7 +355,7 @@ public:
         _cursorState.right &= ~CURSOR_CHANGED;
         _cursorState.old = 0;
 
-        VisionPro::RunScene();
+        Spatial::Update();
 
         SDL_Event e;
         while (SDL_PollEvent(&e))
@@ -836,7 +836,7 @@ private:
         SDL_SetWindowMinimumSize(_window, 720, 480);
         SetCursorTrap(Config::Get().general.trapCursor);
         _platformUiContext->SetWindowIcon(_window);
-        VisionPro::Install();
+        Spatial::Install(_window);
 
         // Initialise the surface, palette and draw buffer
         DrawingEngineInit();

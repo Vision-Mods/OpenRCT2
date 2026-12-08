@@ -9,7 +9,7 @@
 
 #pragma once
 
-#ifdef ENABLE_VISIONPRO
+#ifdef ENABLE_SPATIAL
 
     #include <cstdint>
     #include <memory>
@@ -25,7 +25,7 @@ namespace OpenRCT2::Drawing
     class X8DrawingEngine;
 }
 
-namespace OpenRCT2::Ui::VisionPro
+namespace OpenRCT2::Ui::Spatial
 {
     // While it lives, the game's interface and text draw into canvases of the headset's own through a software
     // engine of its own (main thread)
@@ -55,6 +55,6 @@ namespace OpenRCT2::Ui::VisionPro
         struct Impl;
         std::unique_ptr<Impl> _impl;
     };
-} // namespace OpenRCT2::Ui::VisionPro
+} // namespace OpenRCT2::Ui::Spatial
 
 #endif

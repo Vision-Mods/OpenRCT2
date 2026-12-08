@@ -696,6 +696,8 @@ static inline void PaintAttachedPS(PaintSession& session, PaintStruct* ps)
 
         auto imageId = PaintPSColourifyImage(ps, attached_ps->image_id, session.ViewFlags);
         PaintRecordImage(session, ps, imageId, attached_ps->ColourImageId, screenCoords, attached_ps->IsMasked);
+        if (session.RecordOnly)
+            continue;
         if (attached_ps->IsMasked)
         {
             GfxDrawSpriteRawMasked(rt, screenCoords, imageId, attached_ps->ColourImageId);
@@ -725,7 +727,10 @@ static inline void PaintDrawStruct(PaintSession& session, PaintStruct* ps)
     }
     auto imageId = PaintPSColourifyImage(ps, ps->image_id, session.ViewFlags);
     PaintRecordImage(session, ps, imageId, {}, screenPos, false);
-    if (gPaintBoundingBoxes)
+    if (session.RecordOnly)
+    {
+    }
+    else if (gPaintBoundingBoxes)
     {
         PaintPSImageWithBoundingBoxes(session, ps, imageId, screenPos.x, screenPos.y);
     }

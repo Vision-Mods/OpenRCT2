@@ -824,6 +824,19 @@ namespace OpenRCT2
         });
     }
 
+    static ViewportRotateHandler _rotateHandler;
+
+    void ViewportSetRotateHandler(ViewportRotateHandler handler)
+    {
+        _rotateHandler = handler;
+    }
+
+    void ViewportRotateAllAnimated(int32_t direction)
+    {
+        if (_rotateHandler == nullptr || !_rotateHandler(direction))
+            ViewportRotateAll(direction);
+    }
+
     /**
      *
      *  rct2: 0x00685C02
@@ -862,6 +875,12 @@ namespace OpenRCT2
     static void ViewportPaintColumn(PaintSession& session)
     {
         PROFILED_FUNCTION();
+
+        if (session.RecordOnly)
+        {
+            PaintDrawStructs(session);
+            return;
+        }
 
         if (session.ViewFlags.hasAny(
                 ViewportFlag::hideVertical, ViewportFlag::hideBase, ViewportFlag::undergroundInside, ViewportFlag::clipView)
@@ -988,6 +1007,58 @@ namespace OpenRCT2
         }
 
         const bool record = ViewportIsRecorded(viewport);
+        // Every column the viewport draws, then the overscan's, which only record
+        const size_t drawnColumns = _paintColumns.size();
+        if (record && width == viewport->width && height == viewport->height)
+        {
+            const ScreenCoordsXY overscan = _paintRecorder->GetOverscan();
+            if (overscan.x > 0 || overscan.y > 0)
+            {
+                // Regions in the zoomed view, outside the drawn one: whole-height strips left and right, and caps
+                // above and below each column's span
+                const int32_t marginX = std::max(overscan.x, 0), marginY = std::max(overscan.y, 0);
+                const int32_t top = worldRT.y - marginY, bottom = worldRT.y + worldRT.height + marginY;
+                const int32_t left = worldRT.x - marginX, right = rightBorder + marginX;
+                const auto addRegion = [&](int32_t x0, int32_t x1, int32_t y0, int32_t y1) {
+                    if (x0 >= x1 || y0 >= y1)
+                        return;
+                    RenderTarget regionRT = worldRT;
+                    regionRT.bits = nullptr;
+                    regionRT.x = x0;
+                    regionRT.y = y0;
+                    regionRT.width = x1 - x0;
+                    regionRT.height = y1 - y0;
+                    regionRT.pitch = 0;
+                    PaintSession* session = PaintSessionAlloc(regionRT, viewport->flags, viewport->rotation);
+                    session->RecordOnly = true;
+                    constexpr int32_t cullingY = ZoomLevel::max().ApplyInversedTo(std::numeric_limits<int32_t>::max()) / 2;
+                    session->rt.cullingX = floor2(x0, columnWidth);
+                    session->rt.cullingY = -cullingY;
+                    session->rt.cullingWidth = columnWidth;
+                    session->rt.cullingHeight = cullingY * 2;
+                    _paintColumns.push_back(session);
+                };
+                for (int32_t x = floor2(left, columnWidth); x < right; x += columnWidth)
+                {
+                    const int32_t x0 = std::max(x, left), x1 = std::min(x + columnWidth, right);
+                    addRegion(x0, std::min(x1, worldRT.x), top, bottom);                 // left of the view
+                    addRegion(std::max(x0, rightBorder), x1, top, bottom);               // right of it
+                    const int32_t inside0 = std::max(x0, worldRT.x), inside1 = std::min(x1, rightBorder);
+                    addRegion(inside0, inside1, top, worldRT.y);                         // above
+                    addRegion(inside0, inside1, worldRT.y + worldRT.height, bottom);     // below
+                }
+                for (size_t i = drawnColumns; i < _paintColumns.size(); i++)
+                {
+                    PaintSession* session = _paintColumns[i];
+                    if (useMultithreading)
+                        _paintJobs->AddTask([session]() -> void { ViewportFillColumn(*session); });
+                    else
+                        ViewportFillColumn(*session);
+                }
+                if (useMultithreading)
+                    _paintJobs->Join();
+            }
+        }
         if (record)
         {
             if (_paintRecordings.size() < _paintColumns.size())
@@ -998,6 +1069,8 @@ namespace OpenRCT2
                 auto& column = _paintRecordings[i];
                 column.Left = viewport->zoom.ApplyTo(columnRT.x);
                 column.Right = viewport->zoom.ApplyTo(columnRT.x + columnRT.width);
+                column.Top = viewport->zoom.ApplyTo(columnRT.y);
+                column.Bottom = viewport->zoom.ApplyTo(columnRT.y + columnRT.height);
                 column.Images.clear();
                 _paintColumns[i]->Recording = &column.Images;
             }
@@ -1025,7 +1098,7 @@ namespace OpenRCT2
             for (size_t i = 0; i < _paintColumns.size(); i++)
             {
                 _paintRecordings[i].RT = _paintColumns[i]->rt;
-                _paintRecordings[i].Strings = _paintColumns[i]->PSStringHead;
+                _paintRecordings[i].Strings = i < drawnColumns ? _paintColumns[i]->PSStringHead : nullptr;
             }
             _paintRecorder->OnViewportPainted(
                 *viewport, _paintRecordings.data(), _paintColumns.size(), ViewportWeatherGloom(viewport->flags));

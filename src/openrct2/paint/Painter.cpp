@@ -187,6 +187,7 @@ PaintSession* Painter::CreateSession(RenderTarget& rt, ViewportFlags viewFlags, 
 
     session->rt = rt;
     session->Recording = nullptr;
+    session->RecordOnly = false;
     session->ViewFlags = viewFlags;
     session->QuadrantBackIndex = std::numeric_limits<uint32_t>::max();
     session->QuadrantFrontIndex = 0;

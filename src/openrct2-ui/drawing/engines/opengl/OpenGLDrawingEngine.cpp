@@ -9,7 +9,7 @@
 
 #ifndef DISABLE_OPENGL
 
-    #include "../../../visionpro/VisionPro.h"
+    #include "../../../spatial/Spatial.h"
     #include "../DrawingEngineFactory.hpp"
     #include "ApplyPaletteShader.h"
     #include "ApplyTransparencyShader.h"
@@ -368,10 +368,10 @@ public:
 
         CheckGLError();
 
-        if (VisionPro::IsDrawing())
+        if (Spatial::WantsFrame())
         {
             _drawingContext->GetFinalFramebuffer().GetPixels(_mainRT);
-            VisionPro::SubmitFrame(_bits.get(), _width, _height, _pitch, gPalette);
+            Spatial::SubmitFrame(_bits.get(), _width, _height, _pitch, gPalette);
         }
 
         _drawingContext->FinishDraw();

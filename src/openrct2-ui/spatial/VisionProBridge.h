@@ -7,7 +7,7 @@
  * OpenRCT2 is licensed under the GNU General Public License version 3.
  *****************************************************************************/
 
-// The C boundary between VisionPro.swift (the scene and its menu item) and VisionPro.macOS.mm (the renderer).
+// The C boundary between VisionPro.swift (the scene and its menu item) and Spatial.macOS.mm (the renderer).
 // Swift imports it with -import-objc-header.
 #pragma once
 

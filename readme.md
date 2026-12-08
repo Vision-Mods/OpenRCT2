@@ -17,9 +17,11 @@ A fork of [OpenRCT2](https://github.com/OpenRCT2/OpenRCT2) that shows your park 
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64
 ninja -C build
 ```
-Vision Pro support is skipped automatically, with a message, if the SDK, generator or architecture setup doesn't allow it. Pass `-DDISABLE_VISIONPRO=ON` to turn it off. See [Building OpenRCT2 on macOS](https://github.com/OpenRCT2/OpenRCT2/wiki/Building-OpenRCT2-on-macOS) for the other dependencies.
+3D support (parallax and Vision Pro) is skipped automatically, with a message, if the SDK, generator or architecture setup doesn't allow it. Pass `-DDISABLE_SPATIAL=ON` to turn it off. See [Building OpenRCT2 on macOS](https://github.com/OpenRCT2/OpenRCT2/wiki/Building-OpenRCT2-on-macOS) for the other dependencies.
 
 **Use:** run the game, then choose **Window › Show on Apple Vision Pro**. Choose it again to close the space. The Mac's window keeps showing the game.
+
+**3D parallax on the Mac:** turn on **Options › Rendering › 3D parallax** (off by default; needs an Apple silicon Mac). While you pan, zoom or rotate, the view leans the way the camera moves, so the park shows its depth behind the interface. At rest it's the normal 2D view. **Follow the mouse**, under it, also leans the view gently towards the pointer while it moves over the park.
 
 **Issues:** bugs in the Vision Pro support belong in this repository's issues. Report anything else upstream.
 

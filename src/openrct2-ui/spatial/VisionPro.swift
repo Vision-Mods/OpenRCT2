@@ -8,7 +8,7 @@
  *****************************************************************************/
 
 // The headset's scene: a RemoteImmersiveSpace is a SwiftUI scene, so it is added to SDL's AppKit app through an
-// NSHostingSceneRepresentation. Its layer and the headset go to VisionPro.macOS.mm, which draws.
+// NSHostingSceneRepresentation. Its layer and the headset go to Spatial.macOS.mm, which draws.
 
 import AppKit
 import ARKit

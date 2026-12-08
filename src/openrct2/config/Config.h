@@ -60,6 +60,8 @@ namespace OpenRCT2::Config
         bool renderWeatherEffects;
         bool renderWeatherGloom;
         bool disableLightningEffect;
+        bool parallax;              // the view leans as the camera moves (macOS with an Apple GPU)
+        bool parallaxFollowsMouse; // and gently towards the mouse over the park
         bool showGuestPurchases;
         bool transparentScreenshot;
         bool transparentWater;

@@ -7,11 +7,11 @@
  * OpenRCT2 is licensed under the GNU General Public License version 3.
  *****************************************************************************/
 
-#ifdef ENABLE_VISIONPRO
+#ifdef ENABLE_SPATIAL
 
-    #include "VisionProScene.h"
+    #include "SpatialScene.h"
 
-    #include "VisionProWindows.h"
+    #include "SpatialWindows.h"
 
     #include <algorithm>
     #include <cmath>
@@ -33,7 +33,7 @@
     #include <string_view>
     #include <unordered_map>
 
-namespace OpenRCT2::Ui::VisionPro
+namespace OpenRCT2::Ui::Spatial
 {
     using namespace OpenRCT2::Drawing;
 
@@ -45,6 +45,10 @@ namespace OpenRCT2::Ui::VisionPro
         // Transparent pixels around each sprite in the atlas, so filtering keeps them apart
         constexpr uint32_t kAtlasPadding = 1;
         constexpr int32_t kMaxSpriteSize = 1024;
+        // How much of the park past the view's edges is recorded too, as a share of its width and height: a leaning
+        // eye sees past the edges into the deep (the Mac's view swings the furthest, when it rotates)
+        constexpr double kOverscanX = 0.12;
+        constexpr double kOverscanY = 0.08;
 
         // ---------- The game's projection in 3D ----------
 
@@ -444,32 +448,34 @@ namespace OpenRCT2::Ui::VisionPro
         }
 
         // A card for the part of the image in a column, which is all the column drew of it
-        void Emit(const PaintRecordedImage& image, uint32_t column, int32_t columnLeft, int32_t columnRight)
+        void Emit(const PaintRecordedImage& image, uint32_t column, const PaintRecordedColumn& bounds)
         {
             const auto* g1 = GfxGetG1Element(image.Image);
             if (g1 == nullptr)
                 return;
             const int32_t left = image.ScreenPos.x + g1->xOffset, top = image.ScreenPos.y + g1->yOffset;
-            const int32_t from = std::max(left, columnLeft), to = std::min(left + g1->width, columnRight);
-            if (from >= to)
+            const int32_t from = std::max(left, bounds.Left), to = std::min(left + g1->width, bounds.Right);
+            const int32_t fromY = std::max(top, bounds.Top), toY = std::min(top + g1->height, bounds.Bottom);
+            if (from >= to || fromY >= toY)
                 return;
             const AtlasEntry* entry = Lookup(image.Image, image.ColourImage, image.IsMasked, *g1);
             if (entry == nullptr || !entry->visible)
                 return;
 
+            // The plane from the view position, the same for every column's card of an image, so that they meet exactly
             const Plane plane = Place(*image.Struct);
-            const double topLeft = DepthOn(plane, from, top);
+            const double origin = DepthOn(plane, viewX, viewY);
             SceneCard card{};
             card.flags = column << kCardColumnShift;
             card.view[0] = static_cast<float>(from - viewX);
-            card.view[1] = static_cast<float>(top - viewY);
-            card.depth = static_cast<float>(topLeft - depthOrigin);
-            card.depthStep[0] = static_cast<float>(DepthOn(plane, from + 1, top) - topLeft);
-            card.depthStep[1] = static_cast<float>(DepthOn(plane, from, top + 1) - topLeft);
+            card.view[1] = static_cast<float>(fromY - viewY);
+            card.depth = static_cast<float>(origin - depthOrigin);
+            card.depthStep[0] = static_cast<float>(DepthOn(plane, viewX + 1, viewY) - origin);
+            card.depthStep[1] = static_cast<float>(DepthOn(plane, viewX, viewY + 1) - origin);
             card.atlas[0] = static_cast<uint16_t>(entry->x + (from - left));
-            card.atlas[1] = entry->y;
+            card.atlas[1] = static_cast<uint16_t>(entry->y + (fromY - top));
             card.atlas[2] = static_cast<uint16_t>(to - from);
-            card.atlas[3] = entry->height;
+            card.atlas[3] = static_cast<uint16_t>(toY - fromY);
             if (entry->blended)
             {
                 card.flags |= kCardBlended | (entry->blendSource ? kCardBlendSource : 0);
@@ -495,7 +501,7 @@ namespace OpenRCT2::Ui::VisionPro
             {
                 for (const PaintRecordedImage& image : columns[c].Images)
                 {
-                    Emit(image, static_cast<uint32_t>(c), columns[c].Left, columns[c].Right);
+                    Emit(image, static_cast<uint32_t>(c), columns[c]);
                     if (full)
                         return false;
                 }
@@ -608,6 +614,14 @@ namespace OpenRCT2::Ui::VisionPro
         return main != nullptr ? main->viewport : nullptr;
     }
 
+    ScreenCoordsXY SceneRecorder::GetOverscan() const
+    {
+        const Viewport* viewport = GetRecordedViewport();
+        if (viewport == nullptr)
+            return {};
+        return { static_cast<int32_t>(viewport->width * kOverscanX), static_cast<int32_t>(viewport->height * kOverscanY) };
+    }
+
     void SceneRecorder::OnViewportPainted(
         const Viewport& viewport, const PaintRecordedColumn* columns, size_t columnCount, FilterPaletteID gloom)
     {
@@ -645,6 +659,6 @@ namespace OpenRCT2::Ui::VisionPro
         impl.RecordText(viewport, columns, columnCount, *scene);
         impl.newest = std::move(scene);
     }
-} // namespace OpenRCT2::Ui::VisionPro
+} // namespace OpenRCT2::Ui::Spatial
 
 #endif

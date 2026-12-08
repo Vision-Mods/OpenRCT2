@@ -9,7 +9,7 @@
 
 #pragma once
 
-#ifdef ENABLE_VISIONPRO
+#ifdef ENABLE_SPATIAL
 
     #include <array>
     #include <cstdint>
@@ -33,13 +33,13 @@
 // its tile's slope, flat things lie flat, walls stand along their side and everything else faces the game's camera
 // through the middle of its bounding box. Planes nearly edge-on to the camera are not used, as their depth across
 // a sprite has no bound. A point's depth is how far it is towards the camera, in game units across.
-namespace OpenRCT2::Ui::VisionPro
+namespace OpenRCT2::Ui::Spatial
 {
-    // Matches Card in VisionPro.macOS.mm's shaders
+    // Matches Card in Spatial.macOS.mm's shaders
     struct SceneCard
     {
         float view[2];      // the sprite's top-left, in view units from Scene::viewX, viewY
-        float depth;        // its depth there, from the screen's surface (Scene)
+        float depth;        // its plane's depth at Scene::viewX, viewY, from the screen's surface (Scene)
         float depthStep[2]; // how much nearer one pixel to the right and one pixel down
         uint16_t atlas[4];
         uint32_t flags;
@@ -103,6 +103,7 @@ namespace OpenRCT2::Ui::VisionPro
         void ResetAtlas();
 
         const Viewport* GetRecordedViewport() const override;
+        ScreenCoordsXY GetOverscan() const override;
         void OnViewportPainted(
             const Viewport& viewport, const PaintRecordedColumn* columns, size_t columnCount,
             Drawing::FilterPaletteID gloom) override;
@@ -111,6 +112,6 @@ namespace OpenRCT2::Ui::VisionPro
         struct Impl;
         std::unique_ptr<Impl> _impl;
     };
-} // namespace OpenRCT2::Ui::VisionPro
+} // namespace OpenRCT2::Ui::Spatial
 
 #endif

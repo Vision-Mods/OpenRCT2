@@ -88,9 +88,10 @@ struct PaintStringStruct;
 struct PaintRecordedColumn
 {
     int32_t Left, Right; // the view x it draws, in view units: Left inclusive, Right exclusive
+    int32_t Top, Bottom; // the view y likewise
     std::vector<PaintRecordedImage> Images;
     OpenRCT2::Drawing::RenderTarget RT; // what it drew into, in the frame
-    const PaintStringStruct* Strings;   // the floating money text, or nullptr
+    const PaintStringStruct* Strings;   // the floating money text, or nullptr; none for an overscan column
 };
 
 struct PaintStringStruct
@@ -227,6 +228,7 @@ struct PaintSession : public PaintSessionCore
     OpenRCT2::Drawing::RenderTarget rt;
     PaintNodeStorage paintEntries;
     std::vector<PaintRecordedImage>* Recording{}; // when set, every image drawn is added to it in order
+    bool RecordOnly{};                             // records its images without drawing them (overscan)
 
     PaintStruct* AllocateNormalPaintEntry() noexcept
     {

@@ -7,9 +7,9 @@
  * OpenRCT2 is licensed under the GNU General Public License version 3.
  *****************************************************************************/
 
-#ifdef ENABLE_VISIONPRO
+#ifdef ENABLE_SPATIAL
 
-    #include "VisionProWindows.h"
+    #include "SpatialWindows.h"
 
     #include <algorithm>
     #include <cstring>
@@ -23,7 +23,7 @@
     #include <openrct2/interface/WindowBase.h>
     #include <vector>
 
-namespace OpenRCT2::Ui::VisionPro
+namespace OpenRCT2::Ui::Spatial
 {
     using namespace OpenRCT2::Drawing;
 
@@ -183,6 +183,6 @@ namespace OpenRCT2::Ui::VisionPro
         for (size_t i = 0; i < size; i++)
             mask[i] |= (low[i] != kBlankLow) | (high[i] != kBlankHigh);
     }
-} // namespace OpenRCT2::Ui::VisionPro
+} // namespace OpenRCT2::Ui::Spatial
 
 #endif

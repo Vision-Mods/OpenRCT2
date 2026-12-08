@@ -166,6 +166,11 @@ namespace OpenRCT2
     void ViewportUpdateSmartFollowGuest(WindowBase* window, const Guest& peep);
     void ViewportRotateSingle(WindowBase* window, int32_t direction);
     void ViewportRotateAll(int32_t direction);
+    // A rotation the player asked for. A frontend's handler may take it, to animate into the cut, and rotate with
+    // ViewportRotateAll a moment later; otherwise it is made at once.
+    using ViewportRotateHandler = bool (*)(int32_t direction);
+    void ViewportSetRotateHandler(ViewportRotateHandler handler);
+    void ViewportRotateAllAnimated(int32_t direction);
     void ViewportRender(Drawing::RenderTarget& rt, const Viewport* viewport);
 
     // Reads back the real paint of one viewport: every image drawn for it, in order. While it records, the
@@ -177,6 +182,13 @@ namespace OpenRCT2
 
         // The viewport to record, or nullptr for none (main thread)
         virtual const Viewport* GetRecordedViewport() const = 0;
+
+        // How far past the viewport's edges to record too, in its pixels, when it is painted whole: images there
+        // are recorded but not drawn (main thread)
+        virtual ScreenCoordsXY GetOverscan() const
+        {
+            return {};
+        }
 
         // The viewport was painted (main thread). It paints in columns, which each sort and draw on their own, so
         // an image across several is drawn in each, and only a column's own order holds within it. The structs the
