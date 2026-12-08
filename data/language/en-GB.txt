@@ -3882,3 +3882,5 @@ STR_7096    :Default group for new players:
 STR_7097    :Open the research window to research more rides and scenery, set priorities and set funding.
 STR_7098    :Set priorities for research & development
 STR_7099    :Set funding for research & development
+STR_7100    :3D parallax
+STR_7101    :Swing the view in 3D as the camera rotates, so the park shows its depth behind the interface. Not available with OpenGL.
