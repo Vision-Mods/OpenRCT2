@@ -20,6 +20,7 @@
 #include "interface/Theme.h"
 #include "scripting/UiExtensions.h"
 #include "title/TitleSequencePlayer.h"
+#include "visionpro/VisionPro.h"
 
 #include <SDL.h>
 #include <cmath>
@@ -352,6 +353,8 @@ public:
         _cursorState.middle &= ~CURSOR_CHANGED;
         _cursorState.right &= ~CURSOR_CHANGED;
         _cursorState.old = 0;
+
+        VisionPro::RunScene();
 
         SDL_Event e;
         while (SDL_PollEvent(&e))
@@ -832,6 +835,7 @@ private:
         SDL_SetWindowMinimumSize(_window, 720, 480);
         SetCursorTrap(Config::Get().general.trapCursor);
         _platformUiContext->SetWindowIcon(_window);
+        VisionPro::Install();
 
         // Initialise the surface, palette and draw buffer
         DrawingEngineInit();

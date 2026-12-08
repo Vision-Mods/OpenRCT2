@@ -7,6 +7,7 @@
  * OpenRCT2 is licensed under the GNU General Public License version 3.
  *****************************************************************************/
 
+#include "../../visionpro/VisionPro.h"
 #include "DrawingEngineFactory.hpp"
 
 #include <SDL_hints.h>
@@ -20,6 +21,7 @@
 #include <openrct2/core/Guard.hpp>
 #include <openrct2/drawing/IDrawingEngine.h>
 #include <openrct2/drawing/LightFX.h>
+#include <openrct2/drawing/Palette.h>
 #include <openrct2/drawing/X8DrawingEngine.h>
 #include <openrct2/interface/Window.h>
 #include <openrct2/paint/Paint.h>
@@ -252,6 +254,10 @@ private:
         {
             CopyBitsToTexture(
                 _screenTexture, _bits, static_cast<int32_t>(_width), static_cast<int32_t>(_height), _paletteHWMapped);
+        }
+        if (VisionPro::IsDrawing())
+        {
+            VisionPro::SubmitFrame(_bits, _width, _height, _pitch, gPalette);
         }
         if (smoothNN)
         {
