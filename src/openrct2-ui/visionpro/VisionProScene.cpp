@@ -17,6 +17,7 @@
     #include <cmath>
     #include <cstring>
     #include <functional>
+    #include <openrct2/SpriteIds.h>
     #include <openrct2/drawing/Drawing.Sprite.h>
     #include <openrct2/drawing/Drawing.h>
     #include <openrct2/drawing/FilterPaletteIds.h>
@@ -29,6 +30,7 @@
     #include <openrct2/world/Map.h>
     #include <openrct2/world/tile_element/SurfaceElement.h>
     #include <openrct2/world/tile_element/TileElement.h>
+    #include <string_view>
     #include <unordered_map>
 
 namespace OpenRCT2::Ui::VisionPro
@@ -164,7 +166,26 @@ namespace OpenRCT2::Ui::VisionPro
             bool blended = false;
             bool blendSource = false;
             uint32_t remap = 0, remapSize = 0;
+            // Scrolling text (IsRedrawn): its pixels when last drawn, and the recording that last compared them
+            size_t content = 0;
+            uint32_t checked = 0;
         };
+
+        // Scrolling text's images are redrawn in place as it scrolls (ScrollingText::draw), so the same image is new
+        // pixels from frame to frame
+        bool IsRedrawn(ImageId image)
+        {
+            return image.GetIndex() >= SPR_SCROLLING_TEXT_START && image.GetIndex() < SPR_SCROLLING_TEXT_END;
+        }
+
+        size_t Content(const G1Element& g1)
+        {
+            if (g1.flags.has(G1Flag::hasRLECompression))
+                return 0;
+            const std::string_view bytes(
+                reinterpret_cast<const char*>(g1.offset), static_cast<size_t>(g1.width) * static_cast<size_t>(g1.height));
+            return std::hash<std::string_view>{}(bytes);
+        }
 
         // The identity map, and a palette map as the game stores it (G1 palette elements: one map a row)
         void AppendMap(std::vector<uint8_t>& bytes, const uint8_t* map, size_t length)
@@ -183,6 +204,7 @@ namespace OpenRCT2::Ui::VisionPro
         std::unordered_map<AtlasKey, AtlasEntry, AtlasKeyHash> entries;
         uint32_t shelfX = 0, shelfY = 0, shelfHeight = 0;
         uint32_t generation = 0;
+        uint32_t recording = 0; // counts recordings
         bool resetPending = true;
         bool full = false;
 
@@ -270,14 +292,57 @@ namespace OpenRCT2::Ui::VisionPro
             entry.remapSize = it->second.second;
         }
 
-        // The image's place in the atlas, drawn into it the first time; nullptr when the atlas is full
+        // Draws the image into the atlas at its entry, to upload
+        void Draw(AtlasEntry& entry, ImageId image, ImageId colour, bool masked, const G1Element& g1)
+        {
+            const size_t offset = uploadBytes.size();
+            uploadBytes.resize(offset + static_cast<size_t>(g1.width) * g1.height, 0);
+            auto* bits = reinterpret_cast<PaletteIndex*>(uploadBytes.data() + offset);
+            RenderTarget rt = SpriteTarget(bits, g1);
+            if (masked)
+            {
+                GfxDrawSpriteRawMaskedSoftware(rt, { 0, 0 }, image, colour);
+            }
+            else if (image.IsBlended())
+            {
+                // The atlas holds its own indices, which say where it covers (and with a primary colour, which map
+                // remaps there); the card remaps what is behind it
+                GfxDrawSpriteSoftware(rt, ImageId(image.GetIndex()), { 0, 0 });
+                PlaceRemap(entry, image);
+            }
+            else
+            {
+                GfxDrawSpriteSoftware(rt, image, { 0, 0 });
+            }
+            uploads.push_back({ entry.x, entry.y, entry.width, entry.height, offset });
+        }
+
+        // The image's place in the atlas, drawn into it the first time (and scrolling text again whenever it has
+        // moved on); nullptr when the atlas is full
         const AtlasEntry* Lookup(ImageId image, ImageId colour, bool masked, const G1Element& g1)
         {
             const AtlasKey key{ Bits(image), masked ? Bits(colour) : 0 };
+            const bool redrawn = IsRedrawn(image);
             if (auto it = entries.find(key); it != entries.end())
-                return &it->second;
+            {
+                AtlasEntry& entry = it->second;
+                if (!redrawn || entry.checked == recording)
+                    return &entry;
+                entry.checked = recording;
+                const size_t content = Content(g1);
+                if (entry.visible && entry.content == content)
+                    return &entry;
+                if (entry.visible && entry.width == g1.width && entry.height == g1.height && g1.offset != nullptr)
+                {
+                    entry.content = content;
+                    Draw(entry, image, colour, masked, g1);
+                    return &entry;
+                }
+                entries.erase(it); // another size: placed anew
+            }
 
             AtlasEntry entry;
+            entry.checked = recording;
             if (g1.width <= 0 || g1.height <= 0 || g1.width > kMaxSpriteSize || g1.height > kMaxSpriteSize
                 || g1.offset == nullptr)
             {
@@ -301,29 +366,12 @@ namespace OpenRCT2::Ui::VisionPro
             entry.width = g1.width;
             entry.height = g1.height;
             entry.visible = true;
+            if (redrawn)
+                entry.content = Content(g1);
             shelfX += width;
             shelfHeight = std::max(shelfHeight, height);
 
-            const size_t offset = uploadBytes.size();
-            uploadBytes.resize(offset + static_cast<size_t>(g1.width) * g1.height, 0);
-            auto* bits = reinterpret_cast<PaletteIndex*>(uploadBytes.data() + offset);
-            RenderTarget rt = SpriteTarget(bits, g1);
-            if (masked)
-            {
-                GfxDrawSpriteRawMaskedSoftware(rt, { 0, 0 }, image, colour);
-            }
-            else if (image.IsBlended())
-            {
-                // The atlas holds its own indices, which say where it covers (and with a primary colour, which map
-                // remaps there); the card remaps what is behind it
-                GfxDrawSpriteSoftware(rt, ImageId(image.GetIndex()), { 0, 0 });
-                PlaceRemap(entry, image);
-            }
-            else
-            {
-                GfxDrawSpriteSoftware(rt, image, { 0, 0 });
-            }
-            uploads.push_back({ entry.x, entry.y, entry.width, entry.height, offset });
+            Draw(entry, image, colour, masked, g1);
             return &entries.emplace(key, entry).first->second;
         }
 
@@ -433,6 +481,7 @@ namespace OpenRCT2::Ui::VisionPro
 
         bool Record(const Viewport& viewport, const PaintRecordedColumn* columns, size_t columnCount, Scene& scene)
         {
+            recording++;
             rotation = viewport.rotation;
             viewX = viewport.viewPos.x;
             viewY = viewport.viewPos.y;

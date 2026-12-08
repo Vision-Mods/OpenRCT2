@@ -293,9 +293,9 @@ uint pack_taps(uint4 i) { return i.x | (i.y << 8) | (i.z << 16) | (i.w << 24); }
 uint4 unpack_taps(uint p) { return uint4(p & 255, (p >> 8) & 255, (p >> 16) & 255, p >> 24); }
 
 // The park's attachments, read and written by each fragment (programmable blending). Within a column the cards
-// draw in the game's order; between columns, which only overlap seen from off where the screen was placed, the
-// nearer wins. The cards come column by column, so a pixel keeps the column it is in (column) and what the columns
-// before it came to (park); a new column takes over from it if it ends nearer. ParkResolve ends the last.
+// draw in the game's order, blended ones too; between columns, which only overlap seen from off where the screen was
+// placed, the nearer wins. The cards come column by column, so a pixel keeps the column it is in (column) and what
+// the columns before it came to (park); a new column takes over from it if it ends nearer. ParkResolve ends the last.
 // Both: x the taps, y the filter's x and y and the light (8 bits each), w the depth (reverse z: greater is nearer).
 struct ParkTargets {
     uint4 column [[color(1)]]; // z: the column + 1, 0 before any
@@ -307,18 +307,35 @@ void end_column(thread ParkTargets& t) {
         t.park = uint4(t.column.xy, 2, t.column.w);
 }
 
-// An opaque card: blended ones remap the park once it is resolved (blend_fragment)
+// A card. An opaque one covers what its column drew before it. A blended one (glass, water, see-through, ghosts)
+// remaps it through its palette map, in the game's order as the frame does, so it never fights what it lies on; where
+// its column drew nothing (its edge, seen from aside) it remaps what the columns before came to, when in front of it.
 fragment ParkTargets card_fragment(CardOut in [[stage_in]], ParkTargets t, texture2d<uint> atlas [[texture(0)]],
                                    texture2d<float> lights [[texture(1)]], sampler linear [[sampler(0)]],
-                                   constant ParkUniforms& u [[buffer(0)]]) {
-    if ((in.flags & BLENDED) != 0 || outside_view(in.model, u)) discard_fragment();
+                                   constant ParkUniforms& u [[buffer(0)]], device const uchar* remaps [[buffer(1)]]) {
+    if (outside_view(in.model, u)) discard_fragment();
     Taps taps = atlas_taps(atlas, in.texel);
     uint nearest = nearest_covered(taps);
     if (nearest == 0) discard_fragment();
-    // Where the sprite is transparent, its nearest covered texel, as unpremultiplying would
-    taps.index = select(taps.index, uint4(nearest), taps.index == 0);
 
     uint column = (in.flags >> COLUMN_SHIFT) + 1;
+    if ((in.flags & BLENDED) != 0) {
+        uint map = (in.flags & BLEND_SOURCE) != 0 ? (nearest - 1) * 256 : 0;
+        if (map + 256 > in.remapSize) discard_fragment(); // a map the game does not have
+        if (t.column.z != column) {
+            end_column(t);
+            if (t.park.z != 2 || in.position.z < as_type<float>(t.park.w)) discard_fragment();
+            t.column = uint4(t.park.xy, column, t.park.w);
+        }
+        device const uchar* remap = remaps + in.remap + map;
+        uint4 behind = unpack_taps(t.column.x);
+        uint4 remapped = uint4(remap[behind.x], remap[behind.y], remap[behind.z], remap[behind.w]);
+        t.column.x = pack_taps(select(remapped, behind, remapped == 0)); // a remap to 0 leaves it
+        return t;
+    }
+
+    // Where the sprite is transparent, its nearest covered texel, as unpremultiplying would
+    taps.index = select(taps.index, uint4(nearest), taps.index == 0);
     if (t.column.z != column) {
         end_column(t);
         t.column.z = column;
@@ -331,23 +348,7 @@ fragment ParkTargets card_fragment(CardOut in [[stage_in]], ParkTargets t, textu
     return t;
 }
 
-// A blended card (glass, water, see-through, ghosts) remaps the resolved park behind it, whichever column that came
-// from, through its palette map. Behind is by depth (the pass tests it), so what stands in front of the water stays
-// clear.
 struct ParkOut { uint4 park [[color(2)]]; };
-
-fragment ParkOut blend_fragment(CardOut in [[stage_in]], uint4 park [[color(2)]], texture2d<uint> atlas [[texture(0)]],
-                                constant ParkUniforms& u [[buffer(0)]], device const uchar* remaps [[buffer(1)]]) {
-    if ((in.flags & BLENDED) == 0 || park.z != 2 || outside_view(in.model, u)) discard_fragment();
-    uint source = nearest_covered(atlas_taps(atlas, in.texel));
-    if (source == 0) discard_fragment();
-    uint map = (in.flags & BLEND_SOURCE) != 0 ? (source - 1) * 256 : 0;
-    if (map + 256 > in.remapSize) discard_fragment(); // a map the game does not have
-    device const uchar* remap = remaps + in.remap + map;
-    uint4 behind = unpack_taps(park.x);
-    uint4 remapped = uint4(remap[behind.x], remap[behind.y], remap[behind.z], remap[behind.w]);
-    return { uint4(pack_taps(select(remapped, behind, remapped == 0)), park.yzw) }; // a remap to 0 leaves it
-}
 
 // Behind every card, black, wider than the main view so it fills the view from any side
 struct BackingOut {
@@ -516,7 +517,6 @@ fragment float4 overlay_fragment(OverlayOut in [[stage_in]], texture2d<float> co
         id<MTLRenderPipelineState> _flatPipeline;
         NSMutableDictionary<NSString*, id<MTLRenderPipelineState>>* _layerPipelines = [NSMutableDictionary dictionary];
         id<MTLDepthStencilState> _alwaysState;  // drawn in order, depth written
-        id<MTLDepthStencilState> _inFrontState; // only over what is behind, depth kept
         id<MTLDepthStencilState> _keepState;    // everywhere, depth kept
         id<MTLSamplerState> _sampler;
         id<MTLTexture> _pointerTexture;
@@ -637,10 +637,7 @@ fragment float4 overlay_fragment(OverlayOut in [[stage_in]], texture2d<float> co
             depth.depthCompareFunction = MTLCompareFunctionAlways;
             depth.depthWriteEnabled = YES;
             _alwaysState = [device newDepthStencilStateWithDescriptor:depth];
-            depth.depthCompareFunction = MTLCompareFunctionGreaterEqual; // reverse z
             depth.depthWriteEnabled = NO;
-            _inFrontState = [device newDepthStencilStateWithDescriptor:depth];
-            depth.depthCompareFunction = MTLCompareFunctionAlways;
             _keepState = [device newDepthStencilStateWithDescriptor:depth];
 
             MTLSamplerDescriptor* sampler = [MTLSamplerDescriptor new];
@@ -666,7 +663,7 @@ fragment float4 overlay_fragment(OverlayOut in [[stage_in]], texture2d<float> co
             _noOverlay = MakeBlank(MTLPixelFormatR8Uint);
             _noLights = MakeBlank(MTLPixelFormatR8Unorm);
             _lights = _noLights;
-            return _flatPipeline != nil && _alwaysState != nil && _inFrontState != nil && _keepState != nil
+            return _flatPipeline != nil && _alwaysState != nil && _keepState != nil
                 && _sampler != nil && _atlas != nil && _queue != nil && _pointerTexture != nil && _noOverlay != nil && _noLights != nil;
         }
 
@@ -980,8 +977,7 @@ fragment float4 overlay_fragment(OverlayOut in [[stage_in]], texture2d<float> co
             [encoder drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
         }
 
-        // The park behind the main view: a black backing, the opaque cards in the game's order, the blended ones
-        // over them, then the park in colour
+        // The park behind the main view: a black backing, the cards in the game's order, then the park in colour
         void EncodePark(id<MTLRenderCommandEncoder> encoder, simd_float4x4 model, simd_float4x4 modelViewProjection,
                         simd_float3 eye, simd_float2 frameSize, uint32_t slice, MTLPixelFormat colourFormat,
                         MTLPixelFormat depthFormat)
@@ -995,11 +991,9 @@ fragment float4 overlay_fragment(OverlayOut in [[stage_in]], texture2d<float> co
                                                              kWritesCards, colourFormat, depthFormat);
             id<MTLRenderPipelineState> resolve = LayerPipeline(@"resolve_vertex", @"resolve_fragment", Blending::none,
                                                                kWritesPark, colourFormat, depthFormat);
-            id<MTLRenderPipelineState> blend = LayerPipeline(@"card_vertex", @"blend_fragment", Blending::none,
-                                                             kWritesPark, colourFormat, depthFormat);
             id<MTLRenderPipelineState> colour = LayerPipeline(@"resolve_vertex", @"park_colour_fragment",
                                                               Blending::none, kWritesColour, colourFormat, depthFormat);
-            if (backing == nil || cards == nil || resolve == nil || blend == nil || colour == nil)
+            if (backing == nil || cards == nil || resolve == nil || colour == nil)
                 return;
             const bool haveCards = _cards != nil && _scene->atlasGeneration == _atlasGeneration;
 
@@ -1035,6 +1029,10 @@ fragment float4 overlay_fragment(OverlayOut in [[stage_in]], texture2d<float> co
                 [encoder setFragmentTexture:_atlas atIndex:0];
                 [encoder setFragmentTexture:_lights atIndex:1];
                 [encoder setFragmentSamplerState:_sampler atIndex:0];
+                if (_remaps != nil)
+                    [encoder setFragmentBuffer:_remaps offset:0 atIndex:1];
+                else // no blended cards
+                    [encoder setFragmentBytes:kIdentityMap.data() length:kIdentityMap.size() atIndex:1];
                 [encoder drawPrimitives:MTLPrimitiveTypeTriangleStrip
                             vertexStart:0
                             vertexCount:4
@@ -1044,19 +1042,6 @@ fragment float4 overlay_fragment(OverlayOut in [[stage_in]], texture2d<float> co
             [encoder setRenderPipelineState:resolve];
             [encoder setVertexBytes:&slice length:sizeof(slice) atIndex:0];
             [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
-
-            if (haveCards && _remaps != nil)
-            {
-                [encoder setRenderPipelineState:blend];
-                [encoder setDepthStencilState:_inFrontState];
-                [encoder setVertexBuffer:_cards offset:0 atIndex:0];
-                [encoder setFragmentBuffer:_remaps offset:0 atIndex:1];
-                [encoder drawPrimitives:MTLPrimitiveTypeTriangleStrip
-                            vertexStart:0
-                            vertexCount:4
-                          instanceCount:_scene->cards.size()];
-                [encoder setDepthStencilState:_alwaysState];
-            }
 
             const std::array<uint8_t, 256>& gloom = _scene != nullptr ? _scene->gloom : kIdentityMap;
             [encoder setRenderPipelineState:colour];
