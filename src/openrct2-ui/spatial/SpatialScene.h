@@ -41,9 +41,9 @@ namespace OpenRCT2::Ui::Spatial
 {
     struct SceneCard
     {
-        float view[2];      // the sprite's top-left, in view units from the viewport's view position
-        float depth;        // its plane's depth at the view position, from the screen's surface
-        float depthStep[2]; // how much nearer one view unit to the right and one down
+        float view[2];         // the sprite's top-left, in view units from the viewport's view position
+        float depth;           // its plane's depth at the view position, from the screen's surface
+        float depthStep[2];    // how much nearer one view unit to the right and one down
         const uint8_t* pixels; // the sprite's palette indices from the card's top-left, 0 transparent
         uint16_t pitch;        // the sprite's width
         uint16_t size[2];      // the card's width and height
