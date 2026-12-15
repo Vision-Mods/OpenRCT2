@@ -3882,3 +3882,9 @@ STR_7096    :Default group for new players:
 STR_7097    :Open the research window to research more rides and scenery, set priorities and set funding.
 STR_7098    :Set priorities for research & development
 STR_7099    :Set funding for research & development
+STR_7100    :Renderer
+STR_7101    :Main view:
+STR_7102    :Draw the main view with the game's renderer, or with a renderer plugin from the renderers folder
+STR_7103    :Built-in
+STR_7104    :Open Renderers Folder
+STR_7105    :Open the folder renderer plugins are loaded from. Restart the game after adding one.

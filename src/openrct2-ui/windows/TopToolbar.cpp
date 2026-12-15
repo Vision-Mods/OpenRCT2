@@ -811,10 +811,10 @@ namespace OpenRCT2::Ui::Windows
                         WindowZoomIn(*mainWindow, false);
                     break;
                 case WIDX_ROTATE_CLOCKWISE:
-                    ViewportRotateAll(1);
+                    ViewportRotateAllAnimated(1);
                     break;
                 case WIDX_ROTATE_ANTI_CLOCKWISE:
-                    ViewportRotateAll(-1);
+                    ViewportRotateAllAnimated(-1);
                     break;
                 case WIDX_CLEAR_SCENERY:
                     ToggleClearSceneryWindow();

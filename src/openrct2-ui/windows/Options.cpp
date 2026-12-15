@@ -12,6 +12,8 @@
  * the window has been changed to a tab interface similar to the options window seen in Locomotion.
  */
 
+#include "../renderers/RendererPlugins.h"
+
 #include <cmath>
 #include <openrct2-ui/interface/Dropdown.h>
 #include <openrct2-ui/interface/Theme.h>
@@ -20,6 +22,7 @@
 #include <openrct2-ui/widget/CheckboxWidget.h>
 #include <openrct2-ui/widget/TabWidget.h>
 #include <openrct2-ui/windows/Windows.h>
+#include <openrct2/Context.h>
 #include <openrct2/Diagnostic.h>
 #include <openrct2/GameState.h>
 #include <openrct2/PlatformEnvironment.h>
@@ -30,6 +33,7 @@
 #include <openrct2/audio/AudioContext.h>
 #include <openrct2/config/Config.h>
 #include <openrct2/core/EnumUtils.hpp>
+#include <openrct2/core/Path.hpp>
 #include <openrct2/drawing/ColourMap.h>
 #include <openrct2/drawing/Drawing.Screen.h>
 #include <openrct2/drawing/Drawing.String.h>
@@ -70,6 +74,9 @@ using namespace OpenRCT2::Drawing;
 
 namespace OpenRCT2::Ui::Windows
 {
+    // How many of the selected renderer plugin's options Options shows
+    constexpr int32_t kRendererOptionSlots = 4;
+
     enum WindowOptionsPage
     {
         WINDOW_OPTIONS_PAGE_DISPLAY,
@@ -146,6 +153,14 @@ namespace OpenRCT2::Ui::Windows
         WIDX_ENABLE_LIGHT_FX_FOR_VEHICLES_CHECKBOX,
         WIDX_RENDER_WEATHER_EFFECTS_CHECKBOX,
         WIDX_DISABLE_LIGHTNING_EFFECT_CHECKBOX,
+        WIDX_RENDERER_GROUP,
+        WIDX_RENDERER_LABEL,
+        WIDX_RENDERER,
+        WIDX_RENDERER_DROPDOWN,
+        // The selected plugin's options: label, dropdown and chevron each (WIDX_RENDERER_OPTION_*)
+        WIDX_RENDERER_OPTION_FIRST,
+        WIDX_RENDERER_OPTION_LAST = WIDX_RENDERER_OPTION_FIRST + kRendererOptionSlots * 3 - 1,
+        WIDX_OPEN_RENDERERS_FOLDER,
 
         // Culture / Units
         WIDX_LANGUAGE_LABEL = WIDX_PAGE_START,
@@ -310,6 +325,7 @@ namespace OpenRCT2::Ui::Windows
 
     constexpr int32_t kFrameRenderingStart = 53;
     constexpr int32_t kFrameEffectStart = 165;
+    constexpr int32_t kFrameRendererStart = 265;
 
     static constexpr auto window_options_rendering_widgets = makeWidgets(
         kMainOptionsWidgets,
@@ -328,7 +344,25 @@ namespace OpenRCT2::Ui::Windows
         Widgets::Checkbox({25, kFrameEffectStart + 30}, {266, 12},                       WindowColour::secondary, STR_ENABLE_LIGHTING_EFFECTS,  STR_ENABLE_LIGHTING_EFFECTS_TIP ), // Enable light fx
         Widgets::Checkbox({40, kFrameEffectStart + 45}, {251, 12},                       WindowColour::secondary, STR_ENABLE_LIGHTING_VEHICLES, STR_ENABLE_LIGHTING_VEHICLES_TIP), // Enable light fx for vehicles
         Widgets::Checkbox({10, kFrameEffectStart + 60}, {281, 12},                       WindowColour::secondary, STR_RENDER_WEATHER_EFFECTS,   STR_RENDER_WEATHER_EFFECTS_TIP  ), // Render weather effects
-        Widgets::Checkbox({25, kFrameEffectStart + 75}, {266, 12},                       WindowColour::secondary, STR_DISABLE_LIGHTNING_EFFECT, STR_DISABLE_LIGHTNING_EFFECT_TIP)  // Disable lightning effect
+        Widgets::Checkbox({25, kFrameEffectStart + 75}, {266, 12},                       WindowColour::secondary, STR_DISABLE_LIGHTNING_EFFECT, STR_DISABLE_LIGHTNING_EFFECT_TIP), // Disable lightning effect
+
+        makeWidget({  5, kFrameRendererStart + 0}, {300, 52}, WidgetType::groupbox,     WindowColour::secondary, STR_RENDERER_GROUP                                          ), // Renderer group
+        makeWidget({ 10, kFrameRendererStart + 15}, {145, 12}, WidgetType::label,       WindowColour::secondary, STR_RENDERER_MAIN_VIEW,     STR_RENDERER_MAIN_VIEW_TIP     ), // Main view
+        makeWidget({155, kFrameRendererStart + 14}, {145, 14}, WidgetType::dropdownMenu, WindowColour::secondary, kStringIdNone,             STR_RENDERER_MAIN_VIEW_TIP     ), // Renderer dropdown
+        makeWidget({288, kFrameRendererStart + 15}, { 11, 12}, WidgetType::button,      WindowColour::secondary, STR_DROPDOWN_GLYPH,         STR_RENDERER_MAIN_VIEW_TIP     ), // Renderer dropdown
+        makeWidget({ 10, kFrameRendererStart + 32 + 0}, {145, 12}, WidgetType::label,       WindowColour::secondary, kStringIdNone,              STR_STRING                     ), // Option 0
+        makeWidget({155, kFrameRendererStart + 31 + 0}, {145, 14}, WidgetType::dropdownMenu, WindowColour::secondary, kStringIdNone,             STR_STRING                     ), // Option 0 dropdown
+        makeWidget({288, kFrameRendererStart + 32 + 0}, { 11, 12}, WidgetType::button,      WindowColour::secondary, STR_DROPDOWN_GLYPH,         STR_STRING                     ), // Option 0 dropdown
+        makeWidget({ 10, kFrameRendererStart + 32 + 15}, {145, 12}, WidgetType::label,       WindowColour::secondary, kStringIdNone,              STR_STRING                     ), // Option 1
+        makeWidget({155, kFrameRendererStart + 31 + 15}, {145, 14}, WidgetType::dropdownMenu, WindowColour::secondary, kStringIdNone,             STR_STRING                     ), // Option 1 dropdown
+        makeWidget({288, kFrameRendererStart + 32 + 15}, { 11, 12}, WidgetType::button,      WindowColour::secondary, STR_DROPDOWN_GLYPH,         STR_STRING                     ), // Option 1 dropdown
+        makeWidget({ 10, kFrameRendererStart + 32 + 30}, {145, 12}, WidgetType::label,       WindowColour::secondary, kStringIdNone,              STR_STRING                     ), // Option 2
+        makeWidget({155, kFrameRendererStart + 31 + 30}, {145, 14}, WidgetType::dropdownMenu, WindowColour::secondary, kStringIdNone,             STR_STRING                     ), // Option 2 dropdown
+        makeWidget({288, kFrameRendererStart + 32 + 30}, { 11, 12}, WidgetType::button,      WindowColour::secondary, STR_DROPDOWN_GLYPH,         STR_STRING                     ), // Option 2 dropdown
+        makeWidget({ 10, kFrameRendererStart + 32 + 45}, {145, 12}, WidgetType::label,       WindowColour::secondary, kStringIdNone,              STR_STRING                     ), // Option 3
+        makeWidget({155, kFrameRendererStart + 31 + 45}, {145, 14}, WidgetType::dropdownMenu, WindowColour::secondary, kStringIdNone,             STR_STRING                     ), // Option 3 dropdown
+        makeWidget({288, kFrameRendererStart + 32 + 45}, { 11, 12}, WidgetType::button,      WindowColour::secondary, STR_DROPDOWN_GLYPH,         STR_STRING                     ), // Option 3 dropdown
+        makeWidget({155, kFrameRendererStart + 32}, {145, 14}, WidgetType::button,      WindowColour::secondary, STR_OPEN_RENDERERS_FOLDER,  STR_OPEN_RENDERERS_FOLDER_TIP  )  // Open renderers folder
     );
 
     static constexpr auto window_options_culture_widgets = makeWidgets(
@@ -497,9 +531,16 @@ namespace OpenRCT2::Ui::Windows
     class OptionsWindow final : public Window
     {
         u8string _dropdownCaption{};
+        const RendererPlugins::Plugin* _renderer{}; // as of the last draw
         // Slider settings change many times per second while dragged: they are saved once, when
         // the window closes, instead of rewriting the config file for every step.
         bool _sliderConfigChanged{};
+
+        const RendererPlugins::Option* GetRendererOption(WidgetIndex widgetIndex) const
+        {
+            const auto slot = static_cast<uint32_t>(widgetIndex - WIDX_RENDERER_OPTION_FIRST) / 3;
+            return _renderer != nullptr && slot < _renderer->option_count ? &_renderer->options[slot] : nullptr;
+        }
 
     public:
         void onClose() override
@@ -714,6 +755,17 @@ namespace OpenRCT2::Ui::Windows
         {
             if (page == WINDOW_OPTIONS_PAGE_ADVANCED)
                 return AdvancedTooltip(widgetIndex, fallback);
+
+            if (page == WINDOW_OPTIONS_PAGE_RENDERING && widgetIndex >= WIDX_RENDERER_OPTION_FIRST
+                && widgetIndex <= WIDX_RENDERER_OPTION_LAST)
+            {
+                const auto* option = GetRendererOption(widgetIndex);
+                if (option == nullptr || option->tooltip == nullptr)
+                    return { kStringIdNone, {} };
+                auto ft = Formatter();
+                ft.Add<const utf8*>(option->tooltip);
+                return { STR_STRING, ft };
+            }
 
             if (page == WINDOW_OPTIONS_PAGE_CONTROLS)
             {
@@ -1104,6 +1156,13 @@ namespace OpenRCT2::Ui::Windows
                     Config::Save();
                     invalidate();
                     break;
+                case WIDX_OPEN_RENDERERS_FOLDER:
+                {
+                    const auto directory = RendererPlugins::GetDirectory();
+                    Path::CreateDirectory(directory);
+                    GetContext()->GetUiContext().OpenFolder(directory);
+                    break;
+                }
             }
         }
 
@@ -1111,6 +1170,39 @@ namespace OpenRCT2::Ui::Windows
         {
             switch (widgetIndex)
             {
+                case WIDX_RENDERER_DROPDOWN:
+                {
+                    const auto& plugins = RendererPlugins::GetPlugins();
+                    const auto count = std::min(plugins.size() + 1, static_cast<size_t>(Dropdown::kItemsMaxSize));
+                    gDropdown.items[0] = Dropdown::MenuLabel(STR_RENDERER_BUILT_IN);
+                    for (size_t i = 1; i < count; i++)
+                        gDropdown.items[i] = Dropdown::MenuLabel(plugins[i - 1]->name);
+
+                    ShowDropdown(&widgets[widgetIndex - 1], static_cast<int32_t>(count));
+
+                    const auto selected = std::find(plugins.begin(), plugins.end(), RendererPlugins::Selected());
+                    const auto checked = selected == plugins.end() ? 0 : static_cast<size_t>(selected - plugins.begin()) + 1;
+                    if (checked < count)
+                        gDropdown.items[checked].setChecked(true);
+                    break;
+                }
+                case WIDX_RENDERER_OPTION_FIRST + 2:
+                case WIDX_RENDERER_OPTION_FIRST + 5:
+                case WIDX_RENDERER_OPTION_FIRST + 8:
+                case WIDX_RENDERER_OPTION_FIRST + 11:
+                {
+                    const auto* option = GetRendererOption(widgetIndex);
+                    if (option == nullptr)
+                        break;
+                    const auto count = std::min<size_t>(option->choice_count, Dropdown::kItemsMaxSize);
+                    for (size_t i = 0; i < count; i++)
+                        gDropdown.items[i] = Dropdown::MenuLabel(option->choices[i]);
+                    ShowDropdown(&widgets[widgetIndex - 1], static_cast<int32_t>(count));
+                    const auto choice = RendererPlugins::GetOptionChoice(*_renderer, *option);
+                    if (choice < count)
+                        gDropdown.items[choice].setChecked(true);
+                    break;
+                }
                 case WIDX_VIRTUAL_FLOOR_DROPDOWN:
                     gDropdown.items[0] = Dropdown::MenuLabel(STR_VIRTUAL_FLOOR_STYLE_DISABLED);
                     gDropdown.items[1] = Dropdown::MenuLabel(STR_VIRTUAL_FLOOR_STYLE_TRANSPARENT);
@@ -1132,6 +1224,26 @@ namespace OpenRCT2::Ui::Windows
                     Config::Get().general.virtualFloorStyle = static_cast<VirtualFloorStyles>(dropdownIndex);
                     Config::Save();
                     break;
+                case WIDX_RENDERER_OPTION_FIRST + 2:
+                case WIDX_RENDERER_OPTION_FIRST + 5:
+                case WIDX_RENDERER_OPTION_FIRST + 8:
+                case WIDX_RENDERER_OPTION_FIRST + 11:
+                {
+                    if (const auto* option = GetRendererOption(widgetIndex))
+                        RendererPlugins::SetOptionChoice(*_renderer, *option, static_cast<uint32_t>(dropdownIndex));
+                    invalidate();
+                    break;
+                }
+                case WIDX_RENDERER_DROPDOWN:
+                {
+                    const auto& plugins = RendererPlugins::GetPlugins();
+                    const auto index = static_cast<size_t>(dropdownIndex);
+                    Config::Get().general.rendererPlugin = index == 0 || index > plugins.size() ? std::string()
+                                                                                                : plugins[index - 1]->id;
+                    Config::Save();
+                    invalidate();
+                    break;
+                }
             }
         }
 
@@ -1173,6 +1285,37 @@ namespace OpenRCT2::Ui::Windows
             if (noWeather)
                 setCheckboxValue(WIDX_DISABLE_LIGHTNING_EFFECT_CHECKBOX, true);
             setWidgetDisabled(WIDX_DISABLE_LIGHTNING_EFFECT_CHECKBOX, noWeather);
+
+            const bool renderersAvailable = RendererPlugins::IsAvailable();
+            _renderer = renderersAvailable ? RendererPlugins::Selected() : nullptr;
+            if (_renderer != nullptr)
+                widgets[WIDX_RENDERER].setString(_renderer->name);
+            else
+                widgets[WIDX_RENDERER].setString(STR_RENDERER_BUILT_IN);
+            setWidgetDisabled(WIDX_RENDERER, !renderersAvailable);
+            setWidgetDisabled(WIDX_RENDERER_DROPDOWN, !renderersAvailable);
+
+            // The plugin's options, then the folder button; unused slots hide under the button
+            const auto shown = _renderer != nullptr ? std::min<int32_t>(_renderer->option_count, kRendererOptionSlots) : 0;
+            const int32_t buttonTop = kFrameRendererStart + 32 + shown * 15;
+            for (int32_t slot = 0; slot < kRendererOptionSlots; slot++)
+            {
+                const auto label = WIDX_RENDERER_OPTION_FIRST + slot * 3;
+                const bool visible = slot < shown;
+                const int32_t top = visible ? kFrameRendererStart + 32 + slot * 15 : buttonTop;
+                widgets[label].moveTo({ widgets[label].left, top });
+                widgets[label + 1].moveTo({ widgets[label + 1].left, top - 1 });
+                widgets[label + 2].moveTo({ widgets[label + 2].left, top });
+                for (WidgetIndex i = label; i < label + 3; i++)
+                    widgets[i].setHidden(!visible);
+                if (!visible)
+                    continue;
+                const auto& option = _renderer->options[slot];
+                widgets[label].setString(option.name);
+                widgets[label + 1].setString(option.choices[RendererPlugins::GetOptionChoice(*_renderer, option)]);
+            }
+            widgets[WIDX_OPEN_RENDERERS_FOLDER].moveTo({ widgets[WIDX_OPEN_RENDERERS_FOLDER].left, buttonTop });
+            widgets[WIDX_RENDERER_GROUP].setHeight(static_cast<int16_t>(buttonTop - kFrameRendererStart + 20));
         }
 
 #pragma endregion

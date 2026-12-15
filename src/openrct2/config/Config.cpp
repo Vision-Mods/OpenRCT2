@@ -237,6 +237,8 @@ namespace OpenRCT2::Config
             model->enableLightFxForVehicles = supportsLightFx && reader->GetBoolean("enable_light_fx_for_vehicles", false);
             model->upperCaseBanners = reader->GetBoolean("upper_case_banners", false);
             model->disableLightningEffect = reader->GetBoolean("disable_lightning_effect", false);
+            model->rendererPlugin = reader->GetString("renderer_plugin", "");
+            model->rendererPluginOptions = reader->GetString("renderer_plugin_options", "");
             model->windowScale = reader->GetFloat("window_scale", Platform::GetDefaultScale());
             model->inferDisplayDPI = reader->GetBoolean("infer_display_dpi", kInferDisplayDPIDefault);
             model->showFPS = reader->GetBoolean("show_fps", false);
@@ -339,6 +341,8 @@ namespace OpenRCT2::Config
         writer->WriteBoolean("enable_light_fx_for_vehicles", model->enableLightFxForVehicles);
         writer->WriteBoolean("upper_case_banners", model->upperCaseBanners);
         writer->WriteBoolean("disable_lightning_effect", model->disableLightningEffect);
+        writer->WriteString("renderer_plugin", model->rendererPlugin);
+        writer->WriteString("renderer_plugin_options", model->rendererPluginOptions);
         writer->WriteFloat("window_scale", model->windowScale);
         writer->WriteBoolean("infer_display_dpi", model->inferDisplayDPI);
         writer->WriteBoolean("show_fps", model->showFPS);

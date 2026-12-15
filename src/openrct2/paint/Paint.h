@@ -23,6 +23,7 @@
 #include <optional>
 #include <sfl/segmented_vector.hpp>
 #include <sfl/static_vector.hpp>
+#include <vector>
 
 enum class ViewportInteractionItem : uint8_t;
 
@@ -69,6 +70,24 @@ struct PaintStruct
     uint16_t QuadrantIndex;
     uint8_t SortFlags;
     ViewportInteractionItem InteractionItem;
+};
+
+// An image PaintDrawStructs recorded instead of drawing (IViewportPaintRecorder)
+struct PaintRecordedImage
+{
+    const PaintStruct* Struct; // the struct, or the one it is attached to
+    ImageId Image;
+    ImageId ColourImage; // masked only
+    ScreenCoordsXY ScreenPos;
+    bool IsMasked;
+};
+
+// A paint column's recorded images, in order
+struct PaintRecordedColumn
+{
+    int32_t Left, Right; // in view units, Right exclusive
+    int32_t Top, Bottom;
+    std::vector<PaintRecordedImage> Images;
 };
 
 struct PaintStringStruct
@@ -204,6 +223,7 @@ struct PaintSession : public PaintSessionCore
 {
     OpenRCT2::Drawing::RenderTarget rt;
     PaintNodeStorage paintEntries;
+    std::vector<PaintRecordedImage>* Recording{}; // when set, images are recorded instead of drawn
 
     PaintStruct* AllocateNormalPaintEntry() noexcept
     {

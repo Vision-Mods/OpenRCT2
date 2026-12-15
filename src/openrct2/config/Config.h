@@ -60,6 +60,8 @@ namespace OpenRCT2::Config
         bool renderWeatherEffects;
         bool renderWeatherGloom;
         bool disableLightningEffect;
+        std::string rendererPlugin;        // id; empty for the built-in renderer
+        std::string rendererPluginOptions; // "pluginId.optionId=choice", comma separated
         bool showGuestPurchases;
         bool transparentScreenshot;
         bool transparentWater;

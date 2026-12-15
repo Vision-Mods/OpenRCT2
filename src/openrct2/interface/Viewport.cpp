@@ -69,6 +69,27 @@ namespace OpenRCT2
 
     static std::unique_ptr<JobPool> _paintJobs;
     static std::vector<PaintSession*> _paintColumns;
+    static IViewportPaintRecorder* _paintRecorder;
+    static std::vector<PaintRecordedColumn> _paintRecordings; // one a column
+
+    void ViewportSetPaintRecorder(IViewportPaintRecorder* recorder)
+    {
+        _paintRecorder = recorder;
+    }
+
+    bool ViewportIsRecorded(const Viewport* viewport)
+    {
+        if (_paintRecorder == nullptr)
+            return false;
+        const Viewport* recorded = _paintRecorder->GetRecordedViewport();
+        return recorded != nullptr && (viewport == nullptr || viewport == recorded);
+    }
+
+    void ViewportInvalidateRecordedImage(ImageIndex image)
+    {
+        if (_paintRecorder != nullptr)
+            _paintRecorder->InvalidateImage(image);
+    }
 
     InteractionInfo::InteractionInfo(const PaintStruct* ps)
         : Loc(ps->MapPos)
@@ -808,6 +829,19 @@ namespace OpenRCT2
         });
     }
 
+    static ViewportRotateHandler _rotateHandler;
+
+    void ViewportSetRotateHandler(ViewportRotateHandler handler)
+    {
+        _rotateHandler = handler;
+    }
+
+    void ViewportRotateAllAnimated(int32_t direction)
+    {
+        if (_rotateHandler == nullptr || !_rotateHandler(direction))
+            ViewportRotateAll(direction);
+    }
+
     /**
      *
      *  rct2: 0x00685C02
@@ -843,24 +877,21 @@ namespace OpenRCT2
         PaintSessionArrange(session);
     }
 
-    static void ViewportPaintColumn(PaintSession& session)
+    // What the paint clears to first, where parts of the park are hidden
+    static std::optional<PaletteIndex> ViewportGetBackground(ViewportFlags flags)
     {
-        PROFILED_FUNCTION();
-
-        if (session.ViewFlags.hasAny(
+        if (!flags.hasAny(
                 ViewportFlag::hideVertical, ViewportFlag::hideBase, ViewportFlag::undergroundInside, ViewportFlag::clipView)
-            && !session.ViewFlags.has(ViewportFlag::transparentBackground))
+            || flags.has(ViewportFlag::transparentBackground))
         {
-            PaletteIndex colour = PaletteIndex::pi10;
-            if (session.ViewFlags.has(ViewportFlag::hideEntities))
-            {
-                colour = PaletteIndex::transparent;
-            }
-            GfxClear(session.rt, colour);
+            return std::nullopt;
         }
+        return flags.has(ViewportFlag::hideEntities) ? PaletteIndex::transparent : PaletteIndex::pi10;
+    }
 
-        PaintDrawStructs(session);
-
+    // What a column draws over its images
+    static void ViewportPaintColumnOverlay(PaintSession& session)
+    {
         if (Config::Get().general.renderWeatherGloom && !gTrackDesignSaveMode
             && !session.ViewFlags.hasAny(ViewportFlag::hideEntities, ViewportFlag::highlightPathIssues))
         {
@@ -871,6 +902,19 @@ namespace OpenRCT2
         {
             PaintDrawMoneyStructs(session.rt, session.PSStringHead);
         }
+    }
+
+    static void ViewportPaintColumn(PaintSession& session)
+    {
+        PROFILED_FUNCTION();
+
+        if (const auto colour = ViewportGetBackground(session.ViewFlags))
+        {
+            GfxClear(session.rt, *colour);
+        }
+
+        PaintDrawStructs(session);
+        ViewportPaintColumnOverlay(session);
     }
 
     /**
@@ -924,12 +968,23 @@ namespace OpenRCT2
 
         const int32_t columnWidth = worldRT.zoom_level.ApplyInversedTo(kCoordsXYStep);
         const int32_t rightBorder = worldRT.x + worldRT.width;
-        const int32_t alignedX = floor2(worldRT.x, columnWidth);
+
+        // A recorded viewport is painted whole, with the recorder's overscan
+        const bool record = ViewportIsRecorded(viewport) && width == viewport->width && height == viewport->height;
+        RenderTarget paintRT = worldRT;
+        if (record)
+        {
+            const ScreenCoordsXY overscan = _paintRecorder->GetOverscan();
+            paintRT.x -= overscan.x;
+            paintRT.y -= overscan.y;
+            paintRT.width += overscan.x * 2;
+            paintRT.height += overscan.y * 2;
+        }
 
         // Generate and sort columns.
-        for (int32_t x = alignedX; x < rightBorder; x += columnWidth)
+        for (int32_t x = floor2(paintRT.x, columnWidth); x < paintRT.x + paintRT.width; x += columnWidth)
         {
-            PaintSession* session = PaintSessionAlloc(worldRT, viewport->flags, viewport->rotation);
+            PaintSession* session = PaintSessionAlloc(paintRT, viewport->flags, viewport->rotation);
             _paintColumns.push_back(session);
 
             RenderTarget& columnRT = session->rt;
@@ -975,21 +1030,61 @@ namespace OpenRCT2
             _paintJobs->Join();
         }
 
-        // Paint columns.
-        for (auto* session : _paintColumns)
+        // The view's columns first, then those past its edges, clipped to the view for drawing
+        size_t viewColumns = _paintColumns.size();
+        if (record)
         {
-            if (useParallelDrawing)
+            viewColumns = std::stable_partition(
+                              _paintColumns.begin(), _paintColumns.end(),
+                              [&](const PaintSession* s) { return s->rt.x < rightBorder && s->rt.x + s->rt.width > worldRT.x; })
+                - _paintColumns.begin();
+            if (_paintRecordings.size() < _paintColumns.size())
+                _paintRecordings.resize(_paintColumns.size());
+            for (size_t i = 0; i < _paintColumns.size(); i++)
             {
-                _paintJobs->AddTask([session]() -> void { ViewportPaintColumn(*session); });
-            }
-            else
-            {
-                ViewportPaintColumn(*session);
+                RenderTarget& columnRT = _paintColumns[i]->rt;
+                auto& column = _paintRecordings[i];
+                column.Left = viewport->zoom.ApplyTo(columnRT.x);
+                column.Right = viewport->zoom.ApplyTo(columnRT.x + columnRT.width);
+                column.Top = viewport->zoom.ApplyTo(columnRT.y);
+                column.Bottom = viewport->zoom.ApplyTo(columnRT.y + columnRT.height);
+                column.Images.clear();
+                _paintColumns[i]->Recording = &column.Images;
+                if (i >= viewColumns)
+                    continue;
+                const int32_t left = std::max(columnRT.x, worldRT.x);
+                columnRT.width = std::min(columnRT.x + columnRT.width, rightBorder) - left;
+                columnRT.bits = worldRT.bits + (left - worldRT.x);
+                columnRT.x = left;
+                columnRT.y = worldRT.y;
+                columnRT.height = worldRT.height;
+                columnRT.pitch = worldRT.LineStride() - columnRT.width;
             }
         }
-        if (useParallelDrawing)
+
+        const auto paintColumns = [&](size_t count, void (*paint)(PaintSession&)) {
+            for (size_t i = 0; i < count; i++)
+            {
+                PaintSession* session = _paintColumns[i];
+                if (useParallelDrawing)
+                    _paintJobs->AddTask([session, paint]() -> void { paint(*session); });
+                else
+                    paint(*session);
+            }
+            if (useParallelDrawing)
+                _paintJobs->Join();
+        };
+
+        // Paint columns. A recorded viewport's are recorded, then drawn by the recorder or painted.
+        paintColumns(_paintColumns.size(), record ? PaintDrawStructs : ViewportPaintColumn);
+        if (record)
         {
-            _paintJobs->Join();
+            const auto background = ViewportGetBackground(viewport->flags).value_or(PaletteIndex::transparent);
+            const bool drawn = _paintRecorder->DrawViewport(
+                *viewport, _paintRecordings.data(), _paintColumns.size(), worldRT, background);
+            for (size_t i = 0; i < viewColumns; i++)
+                _paintColumns[i]->Recording = nullptr;
+            paintColumns(viewColumns, drawn ? ViewportPaintColumnOverlay : ViewportPaintColumn);
         }
 
         // Release resources.

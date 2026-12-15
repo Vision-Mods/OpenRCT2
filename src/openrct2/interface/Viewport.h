@@ -10,6 +10,7 @@
 #pragma once
 
 #include "../core/FlagHolder.hpp"
+#include "../drawing/ImageIndexType.h"
 #include "../interface/ScreenCoords.hpp"
 #include "../interface/ViewportFlags.h"
 #include "../interface/ZoomLevel.h"
@@ -22,9 +23,11 @@
 
 struct PaintSession;
 struct PaintStruct;
+struct PaintRecordedColumn;
 
 namespace OpenRCT2::Drawing
 {
+    enum class PaletteIndex : uint8_t;
     struct RenderTarget;
 }
 
@@ -163,7 +166,39 @@ namespace OpenRCT2
     void ViewportUpdateSmartFollowGuest(WindowBase* window, const Guest& peep);
     void ViewportRotateSingle(WindowBase* window, int32_t direction);
     void ViewportRotateAll(int32_t direction);
+    // A rotation the player asked for: the handler may hold it back to animate it, else it is made at once
+    using ViewportRotateHandler = bool (*)(int32_t direction);
+    void ViewportSetRotateHandler(ViewportRotateHandler handler);
+    void ViewportRotateAllAnimated(int32_t direction);
     void ViewportRender(Drawing::RenderTarget& rt, const Viewport* viewport);
+
+    // Draws a viewport its own way from the images its paint records instead of drawing. Its window is painted whole
+    // every frame while it does. Called on the main thread.
+    struct IViewportPaintRecorder
+    {
+        virtual ~IViewportPaintRecorder() = default;
+
+        // The viewport to record, or nullptr
+        virtual const Viewport* GetRecordedViewport() = 0;
+
+        // How far past the viewport's edges to paint too, in pixels
+        virtual ScreenCoordsXY GetOverscan() const = 0;
+
+        // Draws the recorded columns (the viewport's, then those past its edges) into rt, whose paint clears to
+        // background; false to have the game draw the viewport
+        virtual bool DrawViewport(
+            const Viewport& viewport, const PaintRecordedColumn* columns, size_t columnCount, Drawing::RenderTarget& rt,
+            Drawing::PaletteIndex background)
+            = 0;
+
+        // An image's pixels changed or its index was reused
+        virtual void InvalidateImage(ImageIndex image) = 0;
+    };
+
+    void ViewportSetPaintRecorder(IViewportPaintRecorder* recorder);
+    // Whether the recorder wants the viewport (any for nullptr)
+    bool ViewportIsRecorded(const Viewport* viewport);
+    void ViewportInvalidateRecordedImage(ImageIndex image);
 
     CoordsXYZ ViewportAdjustForMapHeight(const ScreenCoordsXY& startCoords, uint8_t rotation);
 
